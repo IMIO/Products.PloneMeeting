@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from imio.helpers.setup import load_type_from_package
 from imio.webspellchecker.config import set_disable_autosearch_in
 from Products.PloneMeeting.migrations import logger
 from Products.PloneMeeting.migrations import Migrator
@@ -53,6 +54,8 @@ class Migrate_To_4217_4(Migrator):
         if not from_migration_to_4200:
             self._updateFacetedFilters()
             self._reindexAnnexesIndex()
+            # new fields template_annex_type and template_annex_data_expr
+            load_type_from_package('ConfigurablePODTemplate', 'Products.PloneMeeting:default')
         # always applied as migration to 4215 sets an incomplete value
         self._updateWSCDisableAutosearchIn()
         logger.info('Migrating to PloneMeeting 4217.4... Done.')
@@ -64,7 +67,9 @@ def migrate(context):
        1) Add new faceted filter "Annex types" and make "Annexes" filter
           use the "combined__annexes_index";
        2) Reindex "annexes_index" for items having annexes;
-       3) Disable WSC in datagrid inputs.
+       3) Reload ConfigurablePODTemplate type for new fields
+          "template_annex_type" and "template_annex_data_expr";
+       4) Disable WSC in datagrid inputs.
     """
     migrator = Migrate_To_4217_4(context)
     migrator.run()

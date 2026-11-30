@@ -192,6 +192,20 @@ Changelog
   the item export PDF popup is closed when clicking on it.
   Requires `imio.annex` with `download_export_pdf` button (2.29.0+).
   [gbastien]
+- Added fields `ConfigurablePODTemplate.template_annex_type` and
+  `ConfigurablePODTemplate.template_annex_data_expr` to generate a document from
+  an annex of the element instead of the POD template file: the first annex of
+  this type (category or subcategory) the user may see having the format of the
+  POD template file, the POD template may not be generated when there is no such annex.
+  As this annex is written by users, it is rendered with a context only holding the
+  plain data (texts, numbers, lists, dicts, ...) returned by `template_annex_data_expr`
+  and some builtins, expressions are evaluated with `RestrictedPython`, appy functions
+  (`xhtml`, `document`, `pod`, ...) are not available.  Images returned by
+  `template_annex_data_expr` (like `person.signature`) replace the images of the
+  annex having the same name, keeping their ratio, see `documentgenerator.annex_template`.
+  Requires `collective.documentgenerator` with `DocumentGenerationView.get_document_template`
+  and `DocumentGenerationView.get_evaluator` (3.51+).
+  [gbastien]
 
 4.2.28.24 (2026-09-30)
 ----------------------

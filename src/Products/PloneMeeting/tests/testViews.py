@@ -6,6 +6,7 @@
 #
 
 from AccessControl import Unauthorized
+from appy.pod.actions import EvaluationError
 from collective.contact.plonegroup.utils import get_own_organization
 from collective.documentgenerator.interfaces import IGenerablePODTemplates
 from collective.eeafaceted.dashboard.interfaces import IDashboardGenerablePODTemplates
@@ -24,6 +25,7 @@ from plone import api
 from plone.app.testing import logout
 from plone.dexterity.utils import createContentInContainer
 from plone.locking.interfaces import ILockable
+from plone.namedfile.file import NamedImage
 from plone.testing.z2 import Browser
 from Products import PloneMeeting as products_plonemeeting
 from Products.Archetypes.event import ObjectEditedEvent
@@ -1006,6 +1008,55 @@ class testViews(PloneMeetingTestCase):
         self.assertEqual(
             messages[0].message,
             store_podtemplate_as_annex_wrong_annex_type_on_pod_template)
+
+    def test_pm_GenerateTemplateAnnex(self):
+        """When ConfigurablePODTemplate.template_annex_type is defined, the item annex
+           of this type is rendered instead the POD template file, with a context only
+           holding the data of ConfigurablePODTemplate.template_annex_data_expr,
+           the POD template may not be generated when the item has no such annex."""
+        pod_template, annex_type, item = self._setup_template_annex()
+        person1 = self.portal.contacts.get('person1')
+        with open(path.join(path.dirname(__file__), 'dot.gif'), 'rb') as f:
+            person1.signature = NamedImage(f.read(), filename=u'dot.gif')
+        self.changeUser('pmCreator1')
+        view = item.restrictedTraverse('@@document-generation')
+        # no annex to use as template
+        self.assertFalse(pod_template.can_be_generated(item))
+        self.assertRaises(Unauthorized, view, pod_template.UID(), 'ods')
+        annex = self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex.ods')
+        self._clean_categorized_elements_cache()
+        self.assertTrue(pod_template.can_be_generated(item))
+        generated = zipfile.ZipFile(io.BytesIO(view(pod_template.UID(), 'ods')))
+        content = generated.read('content.xml')
+        for value in ('Item title', 'JANE DOE #1', 'JOHN DOE #2', '2'):
+            self.assertIn('<text:p>{0}</text:p>'.format(value), content)
+        # image "signature_1" shows the signature, "signature_2" is removed
+        # and "signature_3", not in the data, is kept
+        self.assertIn('draw:name="signature_1"', content)
+        self.assertNotIn('draw:name="signature_2"', content)
+        self.assertIn('draw:name="signature_3"', content)
+        self.assertEqual(
+            len([name for name in generated.namelist() if name.startswith('Pictures/')]), 2)
+
+        # the annex may only use the data, the same file used
+        # as a normal POD template is able to change the item
+        self.deleteAsManager(annex.UID())
+        self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex_hostile.ods')
+        self._clean_categorized_elements_cache()
+        with self.assertRaises(EvaluationError) as cm:
+            view(pod_template.UID(), 'ods')
+        self.assertIn("name 'self' is not defined", str(cm.exception))
+        self.assertEqual(item.Title(), 'Item title')
+        self.changeUser('admin')
+        normal_pod_template = self.create(
+            'ConfigurablePODTemplate',
+            title='Normal template',
+            odt_file=self._annex_file_content(annexFile=u'template_annex_hostile.ods'),
+            pod_formats=['ods'],
+            pod_portal_types=[self.meetingConfig.getItemTypeName()])
+        self.changeUser('pmCreator1')
+        view(normal_pod_template.UID(), 'ods')
+        self.assertEqual(item.Title(), 'Hacked')
 
     def test_pm_ItemMoreInfos(self):
         '''Test the @@item-more-infos view, especially getItemsListVisibleFields

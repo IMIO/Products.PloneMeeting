@@ -3,11 +3,20 @@
 from collective.documentgenerator.content.condition import ConfigurablePODTemplateCondition
 from collective.eeafaceted.dashboard.content.pod_template import DashboardPODTemplateCondition
 from plone import api
+from Products.PloneMeeting.documentgenerator.annex_template import get_template_annex
 
 
 class PMConfigurablePODTemplateCondition(ConfigurablePODTemplateCondition):
     """
     """
+
+    def evaluate(self):
+        """A POD template using a template_annex_type may only be generated
+           when the context holds an annex to use as template."""
+        res = super(PMConfigurablePODTemplateCondition, self).evaluate()
+        if res and getattr(self.pod_template, 'template_annex_type', None):
+            res = get_template_annex(self.context, self.pod_template) is not None
+        return res
 
     def _extra_expr_ctx(self):
         """ """
