@@ -21,6 +21,8 @@ from io import BytesIO
 from lxml import etree
 from PIL import Image
 from Products.PloneMeeting.config import PloneMeetingError
+from Products.PloneMeeting.content.meeting import IMeeting
+from Products.PloneMeeting.interfaces import IMeetingItem
 from Products.PloneMeeting.utils import _base_extra_expr_ctx
 from RestrictedPython import compile_restricted
 
@@ -78,10 +80,16 @@ def get_template_annex_data(context, pod_template):
        return a tuple (data, images): images are the values that are images,
        data are the other values, texts or None.
        Raise if the expression does not return a dict of valid keys and values."""
+    extra_expr_ctx = _base_extra_expr_ctx(context, {'pod_template': pod_template})
+    # usual names, like in other expressions
+    if IMeetingItem.providedBy(context):
+        extra_expr_ctx['item'] = context
+    elif IMeeting.providedBy(context):
+        extra_expr_ctx['meeting'] = context
     data = _evaluateExpression(
         context,
         expression=pod_template.template_annex_data_expr or u'',
-        extra_expr_ctx=_base_extra_expr_ctx(context, {'pod_template': pod_template}),
+        extra_expr_ctx=extra_expr_ctx,
         empty_expr_is_true=False,
         raise_on_error=True) or {}
     if not isinstance(data, dict):

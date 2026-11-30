@@ -203,6 +203,8 @@ Changelog
   (`len`, `range`, ...) are not available.  Images returned by
   `template_annex_data_expr` (like `person.signature`) replace the images of the
   annex having the same name, keeping their ratio, see `documentgenerator.annex_template`.
+  `template_annex_data_expr` receives the usual names (`_base_extra_expr_ctx`),
+  `pod_template` and `item` or `meeting` depending on the element.
   Requires `collective.documentgenerator` with `DocumentGenerationView.get_document_template`
   and `DocumentGenerationView.get_evaluator` (3.51+).
   [gbastien]

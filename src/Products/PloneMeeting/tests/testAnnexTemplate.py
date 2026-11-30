@@ -122,6 +122,21 @@ class testAnnexTemplate(PloneMeetingTestCase):
         pod_template.template_annex_data_expr = u"python: context.unknown()"
         self.assertRaises(AttributeError, get_template_annex_data, item, pod_template)
 
+        # usual names are available, "item" and "meeting" depending on the context
+        pod_template.template_annex_data_expr = (
+            u"python: {'item': item.Title(), 'cfg': cfg.getId(), 'template': pod_template.getId(), "
+            u"'meeting': meeting and meeting.Title() or None}")
+        self.assertEqual(
+            get_template_annex_data(item, pod_template)[0],
+            {'item': 'Item title', 'cfg': self.meetingConfig.getId(),
+             'template': pod_template.getId(), 'meeting': None})
+        self.changeUser('pmManager')
+        meeting = self.create('Meeting')
+        self.presentItem(item)
+        self.assertEqual(get_template_annex_data(item, pod_template)[0]['meeting'], meeting.Title())
+        pod_template.template_annex_data_expr = u"python: {'meeting': meeting.Title()}"
+        self.assertEqual(get_template_annex_data(meeting, pod_template)[0], {'meeting': meeting.Title()})
+
     def test_pm_TemplateAnnexEvaluator(self):
         """Expressions of a template annex are evaluated with RestrictedPython and the
            only names available are the data, None, True and False, appy functions,
