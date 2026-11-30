@@ -197,12 +197,14 @@ Changelog
   an annex of the element instead of the POD template file: the first annex of
   this type (category or subcategory) the user may see having the format of the
   POD template file, the POD template may not be generated when there is no such annex.
-  As this annex is written by users, it is rendered with a context only holding the
-  texts returned by `template_annex_data_expr`, expressions are evaluated with
-  `RestrictedPython`, appy functions (`xhtml`, `document`, `pod`, ...) and builtins
-  (`len`, `range`, ...) are not available.  Images returned by
-  `template_annex_data_expr` (like `person.signature`) replace the images of the
-  annex having the same name, keeping their ratio, see `documentgenerator.annex_template`.
+  As this annex is uploaded by users, it is rendered with a context only holding the
+  texts and images returned by `template_annex_data_expr`, expressions are evaluated
+  with `RestrictedPython`, other appy functions (`xhtml`, `pod`, ...) and builtins
+  (`len`, `range`, ...) are not available.  Images (like `person.signature`) are
+  inserted with the appy `document` function, for example in an ODS with
+  `do cell from+ document(content=signature, wrapInPara=False)`, it may only insert
+  an image of the data and may not use `at` nor `convertOptions`,
+  see `documentgenerator.annex_template`.
   `template_annex_data_expr` receives the usual names (`_base_extra_expr_ctx`),
   `pod_template` and `item` or `meeting` depending on the element.
   Requires `collective.documentgenerator` with `DocumentGenerationView.get_document_template`

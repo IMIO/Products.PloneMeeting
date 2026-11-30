@@ -43,7 +43,6 @@ from plone.app.controlpanel.usergroups import UsersOverviewControlPanel
 from plone.app.layout.viewlets.common import ContentActionsViewlet
 from plone.app.layout.viewlets.common import GlobalSectionsViewlet
 from plone.memoize import ram
-from plone.memoize.instance import memoize
 from plone.memoize.view import memoize_contextless
 from Products.Archetypes.browser.utils import Utils
 from Products.CMFCore.permissions import ModifyPortalContent
@@ -58,9 +57,9 @@ from Products.PloneMeeting.config import ITEM_DEFAULT_TEMPLATE_ID
 from Products.PloneMeeting.config import ITEM_SCAN_ID_NAME
 from Products.PloneMeeting.config import MEETINGMANAGERS_GROUP_SUFFIX
 from Products.PloneMeeting.content.meeting import IMeeting
+from Products.PloneMeeting.documentgenerator.annex_template import check_template_annex
 from Products.PloneMeeting.documentgenerator.annex_template import get_template_annex
 from Products.PloneMeeting.documentgenerator.annex_template import get_template_annex_data
-from Products.PloneMeeting.documentgenerator.annex_template import prepare_template_annex
 from Products.PloneMeeting.documentgenerator.annex_template import TemplateAnnexEvaluator
 from Products.PloneMeeting.interfaces import IConfigElement
 from Products.PloneMeeting.MeetingConfig import POWEROBSERVERPREFIX
@@ -1148,30 +1147,21 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
         generation_context['itemUids'] = generation_context.get('uids', [])
         return generation_context
 
-    @memoize
-    def _get_template_annex_data(self, pod_template):
-        """(data, images) of p_pod_template.template_annex_data_expr,
-           used by get_document_template and get_evaluator."""
-        return get_template_annex_data(self.context, pod_template)
-
     def get_document_template(self, pod_template):
         """When p_pod_template.template_annex_type is defined, render the annex
            of this type, see documentgenerator.annex_template."""
         if not getattr(pod_template, 'template_annex_type', None):
             return super(PMDocumentGenerationView, self).get_document_template(pod_template)
         annex = get_template_annex(self.context, pod_template)
-        data, images = self._get_template_annex_data(pod_template)
-        return namedfile.NamedFile(
-            prepare_template_annex(annex, data, images),
-            filename=annex.file.filename)
+        check_template_annex(annex)
+        return annex.file
 
     def get_evaluator(self, pod_template):
         """When p_pod_template.template_annex_type is defined, the annex is
            rendered with a context only holding the template_annex_data_expr data."""
         if not getattr(pod_template, 'template_annex_type', None):
             return super(PMDocumentGenerationView, self).get_evaluator(pod_template)
-        data = self._get_template_annex_data(pod_template)[0]
-        return TemplateAnnexEvaluator(data)
+        return TemplateAnnexEvaluator(get_template_annex_data(self.context, pod_template))
 
     def generate_and_download_doc(self, pod_template, output_format, **kwargs):
         """When generating a template :

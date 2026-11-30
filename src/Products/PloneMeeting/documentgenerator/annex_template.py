@@ -3,13 +3,15 @@
 
 When ConfigurablePODTemplate.template_annex_type is defined, the document is
 rendered from the annex of this type instead of the POD template file.
-The annex is written by item creators, so it is untrusted:
-- its POD expressions and statements are evaluated with RestrictedPython and
-  the only names available are the texts returned by the Zope admin defined
-  ConfigurablePODTemplate.template_annex_data_expr, appy functions (xhtml,
-  document, pod, ...) and builtins (len, range, ...) are not available;
-- images are not available in the POD context, an image of the annex named
-  like a data key is replaced by the image given in the data.
+The annex is uploaded by users, so it is untrusted, its POD expressions and
+statements are evaluated with RestrictedPython and the only names available are:
+- the texts and images returned by the Zope admin defined
+  ConfigurablePODTemplate.template_annex_data_expr;
+- "document", the appy function, to insert an image of the data, for example
+  "do cell from+ document(content=signature, wrapInPara=False)" in an ODS,
+  it may not use "at" (a file or URL of the server) nor "convertOptions".
+Other appy functions (xhtml, pod, ...) and builtins (len, range, ...)
+are not available.
 """
 
 from AccessControl.ZopeGuards import get_safe_globals
@@ -18,7 +20,6 @@ from appy.pod.restricted import Evaluator as RestrictedEvaluator
 from collective.behavior.talcondition.utils import _evaluateExpression
 from collective.iconifiedcategory.utils import get_categorized_elements
 from io import BytesIO
-from lxml import etree
 from PIL import Image
 from Products.PloneMeeting.config import PloneMeetingError
 from Products.PloneMeeting.content.meeting import IMeeting
@@ -31,29 +32,26 @@ import six
 import zipfile
 
 
-# names usable in a template annex, besides the data
+# names usable in a template annex, besides the data and "document"
 TEMPLATE_ANNEX_BUILTINS = {'None': None, 'True': True, 'False': False}
 
 TEMPLATE_ANNEX_DATA_KEY = re.compile(r'^[a-zA-Z]\w*$')
 # an annex is unzipped and parsed when rendered, refuse too big annexes
 TEMPLATE_ANNEX_MAX_SIZE = 100 * 1024 * 1024
-
-DRAW_NS = 'urn:oasis:names:tc:opendocument:xmlns:drawing:1.0'
-MANIFEST_NS = 'urn:oasis:names:tc:opendocument:xmlns:manifest:1.0'
-SVG_NS = 'urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0'
-TABLE_NS = 'urn:oasis:names:tc:opendocument:xmlns:table:1.0'
-XLINK_NS = 'http://www.w3.org/1999/xlink'
-ODF_XML_FILES_WITH_IMAGES = ('content.xml', 'styles.xml')
-ODF_MANIFEST = 'META-INF/manifest.xml'
-ODF_LENGTH = re.compile(r'^([0-9.]+)([a-z]*)$')
+# arguments of appy "document" that may not be used in a template annex:
+# "at" is a file or URL of the server and "convertOptions"
+# are arguments given to the ImageMagick "convert" command
+TEMPLATE_ANNEX_FORBIDDEN_DOCUMENT_ARGS = ('at', 'convertOptions')
 
 WRONG_DATA = u'The "template_annex_data_expr" of POD template "{0}" must return a dict, got "{1}"!'
 WRONG_DATA_KEY = u'Key "{0}" returned by the "template_annex_data_expr" of POD template "{1}" ' \
-    u'is not valid, it must be a name not starting with "_"!'
+    u'is not valid, it must be a name not starting with "_" and other than "document"!'
 WRONG_DATA_VALUE = u'Value of key "{0}" returned by the "template_annex_data_expr" of POD template "{1}" ' \
     u'is a "{2}", only texts, None and images are allowed!'
 WRONG_ANNEX_SIZE = u'Annex "{0}" is too big to be used as template!'
 WRONG_ANNEX_DTD = u'Annex "{0}" can not be used as template, file "{1}" contains a DTD!'
+WRONG_DOCUMENT_ARG = u'"{0}" may not be used with "document" in a template annex!'
+WRONG_DOCUMENT_CONTENT = u'"document" may only insert an image of the data in a template annex, got a "{0}"!'
 
 
 def get_template_annex(context, pod_template):
@@ -70,6 +68,30 @@ def get_template_annex(context, pod_template):
             return context.get(infos['id'])
 
 
+def check_template_annex(annex):
+    """Raise if the ODF (odt/ods) file of p_annex is too big or contains
+       a DTD (expat used by appy does not protect against entities expansion)."""
+    odf_file = zipfile.ZipFile(BytesIO(annex.file.data))
+    if sum(info.file_size for info in odf_file.infolist()) > TEMPLATE_ANNEX_MAX_SIZE:
+        raise PloneMeetingError(WRONG_ANNEX_SIZE.format(annex.getId()))
+    for filename in odf_file.namelist():
+        if filename.endswith('.xml') and b'<!DOCTYPE' in odf_file.read(filename):
+            raise PloneMeetingError(WRONG_ANNEX_DTD.format(annex.getId(), filename))
+
+
+class TemplateAnnexImage(object):
+    """An image of the data, converted to PNG, it may only be given to
+       "document", its attributes are not accessible in a template annex."""
+
+    def __init__(self, data):
+        image = Image.open(BytesIO(data))
+        if image.mode not in ('1', 'L', 'LA', 'P', 'RGB', 'RGBA'):
+            image = image.convert('RGBA')
+        png = BytesIO()
+        image.save(png, 'PNG')
+        self.data = png.getvalue()
+
+
 def _is_image(value):
     """An image is an object having data and an image content type, like a NamedImage."""
     return hasattr(value, 'data') and (getattr(value, 'contentType', None) or '').startswith('image/')
@@ -77,8 +99,7 @@ def _is_image(value):
 
 def get_template_annex_data(context, pod_template):
     """Evaluate p_pod_template.template_annex_data_expr on p_context and
-       return a tuple (data, images): images are the values that are images,
-       data are the other values, texts or None.
+       return the data: texts, None and images as TemplateAnnexImage.
        Raise if the expression does not return a dict of valid keys and values."""
     extra_expr_ctx = _base_extra_expr_ctx(context, {'pod_template': pod_template})
     # usual names, like in other expressions
@@ -95,21 +116,39 @@ def get_template_annex_data(context, pod_template):
     if not isinstance(data, dict):
         raise PloneMeetingError(WRONG_DATA.format(pod_template.getId(), type(data).__name__))
     data = dict(data)
-    images = {}
     for key, value in list(data.items()):
-        if not isinstance(key, six.string_types) or not TEMPLATE_ANNEX_DATA_KEY.match(key):
+        if not isinstance(key, six.string_types) or \
+           not TEMPLATE_ANNEX_DATA_KEY.match(key) or key == 'document':
             raise PloneMeetingError(WRONG_DATA_KEY.format(key, pod_template.getId()))
         if _is_image(value):
-            images[key] = data.pop(key)
+            data[key] = TemplateAnnexImage(value.data)
         elif value is not None and not isinstance(value, six.string_types):
             raise PloneMeetingError(WRONG_DATA_VALUE.format(key, pod_template.getId(), type(value).__name__))
-    return data, images
+    return data
+
+
+def _template_annex_document(import_document):
+    """Return the appy "document" function (p_import_document) only
+       able to insert an image of the data in a template annex."""
+
+    def document(content=None, **kwargs):
+        for name in TEMPLATE_ANNEX_FORBIDDEN_DOCUMENT_ARGS:
+            if name in kwargs:
+                raise PloneMeetingError(WRONG_DOCUMENT_ARG.format(name))
+        if content is None:
+            # no image, for example a person without signature
+            return ''
+        if not isinstance(content, TemplateAnnexImage):
+            raise PloneMeetingError(WRONG_DOCUMENT_CONTENT.format(type(content).__name__))
+        kwargs['format'] = 'png'
+        return import_document(content=content.data, **kwargs)
+    return document
 
 
 class TemplateAnnexEvaluator(RestrictedEvaluator):
     """appy evaluator for template annexes: expressions are evaluated with
        RestrictedPython and Zope guards, the only names available are the
-       given p_data keys and TEMPLATE_ANNEX_BUILTINS (None, True, False)."""
+       given p_data keys, "document" and TEMPLATE_ANNEX_BUILTINS (None, True, False)."""
 
     def __init__(self, data):
         # only keep the hooks used by RestrictedPython (_getitem_, _getiter_, ...)
@@ -124,11 +163,13 @@ class TemplateAnnexEvaluator(RestrictedEvaluator):
 
     def updateContext(self, context):
         """Called by appy once it added its own functions (xhtml, document,
-           pod, ...) to p_context: only keep the data and the evaluator
-           that appy uses internally."""
+           pod, ...) to p_context: only keep the data, "document" wrapped
+           and the evaluator that appy uses internally."""
         evaluator = context['_eval_']
+        document = _template_annex_document(context['document'])
         context.clear()
         context.update(self.data)
+        context['document'] = document
         context['_eval_'] = evaluator
         RestrictedEvaluator.updateContext(self, context)
 
@@ -139,123 +180,3 @@ class TemplateAnnexEvaluator(RestrictedEvaluator):
         if code is None:
             code = self.compiled[expr] = compile_restricted(expr, '<string>', 'eval')
         return eval(code, context)
-
-
-def _parse_xml(odf_file, filename):
-    """Parse p_filename of p_odf_file without resolving entities."""
-    parser = etree.XMLParser(resolve_entities=False, no_network=True)
-    return etree.fromstring(odf_file.read(filename), parser)
-
-
-def _to_png(data):
-    """Return image p_data as PNG data and the image size."""
-    image = Image.open(BytesIO(data))
-    if image.mode not in ('1', 'L', 'LA', 'P', 'RGB', 'RGBA'):
-        image = image.convert('RGBA')
-    png = BytesIO()
-    image.save(png, 'PNG')
-    return png.getvalue(), image.size
-
-
-def _remove_element(element):
-    """Remove p_element but keep the text that follows it."""
-    parent = element.getparent()
-    if element.tail:
-        previous = element.getprevious()
-        if previous is not None:
-            previous.tail = (previous.tail or '') + element.tail
-        else:
-            parent.text = (parent.text or '') + element.tail
-    parent.remove(element)
-
-
-def _fit_frame(frame, image_size):
-    """Resize p_frame so an image of p_image_size fits in it keeping its ratio."""
-    width = ODF_LENGTH.match(frame.get('{%s}width' % SVG_NS, ''))
-    height = ODF_LENGTH.match(frame.get('{%s}height' % SVG_NS, ''))
-    if not width or not height or width.group(2) != height.group(2):
-        return
-    unit = width.group(2)
-    ratio = min(float(width.group(1)) / image_size[0], float(height.group(1)) / image_size[1])
-    frame.set('{%s}width' % SVG_NS, '%.4f%s' % (image_size[0] * ratio, unit))
-    frame.set('{%s}height' % SVG_NS, '%.4f%s' % (image_size[1] * ratio, unit))
-    # an image anchored to a cell may be sized by its end cell
-    for attr in ('end-cell-address', 'end-x', 'end-y'):
-        frame.attrib.pop('{%s}%s' % (TABLE_NS, attr), None)
-
-
-def _fill_frames(root, data, images, pictures):
-    """Replace the image of frames of p_root named like a key of p_images,
-       new pictures are added to p_pictures, remove frames named like a key
-       of p_data having a None value.  Return True if p_root was changed."""
-    changed = False
-    for frame in list(root.iter('{%s}frame' % DRAW_NS)):
-        name = frame.get('{%s}name' % DRAW_NS)
-        if name in data and data[name] is None:
-            _remove_element(frame)
-            changed = True
-        elif name in images:
-            path = 'Pictures/{0}.png'.format(name)
-            if path not in pictures:
-                pictures[path] = _to_png(images[name].data)
-            for image in frame.iter('{%s}image' % DRAW_NS):
-                image.set('{%s}href' % XLINK_NS, path)
-                if image.get('{%s}mime-type' % DRAW_NS):
-                    image.set('{%s}mime-type' % DRAW_NS, 'image/png')
-            _fit_frame(frame, pictures[path][1])
-            changed = True
-    return changed
-
-
-def _add_manifest_entries(root, paths):
-    """Add a PNG entry in manifest p_root for every p_paths not already in it."""
-    full_path = '{%s}full-path' % MANIFEST_NS
-    existing = [entry.get(full_path) for entry in root]
-    for path in paths:
-        if path not in existing:
-            entry = etree.SubElement(root, '{%s}file-entry' % MANIFEST_NS)
-            entry.set(full_path, path)
-            entry.set('{%s}media-type' % MANIFEST_NS, 'image/png')
-
-
-def prepare_template_annex(annex, data, images):
-    """Return the data of the ODF (odt/ods) file of p_annex ready to be rendered :
-       - raise if the file is too big or contains a DTD (expat used by appy
-         does not protect against entities expansion);
-       - images named like a key of p_images show that image, fitted in the
-         image of the annex keeping its ratio;
-       - images named like a key of p_data having a None value are removed."""
-    odf_file = zipfile.ZipFile(BytesIO(annex.file.data))
-    if sum(info.file_size for info in odf_file.infolist()) > TEMPLATE_ANNEX_MAX_SIZE:
-        raise PloneMeetingError(WRONG_ANNEX_SIZE.format(annex.getId()))
-    for filename in odf_file.namelist():
-        if filename.endswith('.xml') and b'<!DOCTYPE' in odf_file.read(filename):
-            raise PloneMeetingError(WRONG_ANNEX_DTD.format(annex.getId(), filename))
-    if not images and None not in data.values():
-        return annex.file.data
-
-    xml_files = {}
-    pictures = {}
-    for filename in ODF_XML_FILES_WITH_IMAGES:
-        if filename in odf_file.namelist():
-            root = _parse_xml(odf_file, filename)
-            if _fill_frames(root, data, images, pictures):
-                xml_files[filename] = etree.tostring(root, xml_declaration=True, encoding='UTF-8')
-    if pictures and ODF_MANIFEST in odf_file.namelist():
-        root = _parse_xml(odf_file, ODF_MANIFEST)
-        _add_manifest_entries(root, sorted(pictures))
-        xml_files[ODF_MANIFEST] = etree.tostring(root, xml_declaration=True, encoding='UTF-8')
-
-    result = BytesIO()
-    result_file = zipfile.ZipFile(result, 'w', zipfile.ZIP_DEFLATED)
-    for info in odf_file.infolist():
-        if info.filename in pictures:
-            content = pictures.pop(info.filename)[0]
-        else:
-            content = xml_files.get(info.filename) or odf_file.read(info.filename)
-        # keep infos so "mimetype" stays the first file and is not compressed
-        result_file.writestr(info, content)
-    for path in sorted(pictures):
-        result_file.writestr(path, pictures[path][0])
-    result_file.close()
-    return result.getvalue()
