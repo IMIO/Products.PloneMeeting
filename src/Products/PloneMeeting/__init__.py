@@ -5,10 +5,8 @@
 # GNU General Public License (GPL)
 #
 
-from AccessControl import allow_class
 from AccessControl import allow_module
 from AccessControl import allow_type
-from appy import Object as AppyObject
 from datetime import datetime
 from plone.registry.field import DisallowedProperty
 from Products.Archetypes import listTypes
@@ -107,6 +105,3 @@ def initialize(context):
     allow_module('zExceptions.Redirect')
     allow_type(datetime)
     allow_type(set)
-    # appy "loop" variable (loop.item.first, ...) used in template annexes
-    # rendered with RestrictedPython, see documentgenerator.annex_template
-    allow_class(AppyObject)

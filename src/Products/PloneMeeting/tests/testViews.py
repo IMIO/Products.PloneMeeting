@@ -1028,7 +1028,7 @@ class testViews(PloneMeetingTestCase):
         self.assertTrue(pod_template.can_be_generated(item))
         generated = zipfile.ZipFile(io.BytesIO(view(pod_template.UID(), 'ods')))
         content = generated.read('content.xml')
-        for value in ('Item title', 'JANE DOE #1', 'JOHN DOE #2', '2'):
+        for value in ('Item title', 'Charleroi'):
             self.assertIn('<text:p>{0}</text:p>'.format(value), content)
         # image "signature_1" shows the signature, "signature_2" is removed
         # and "signature_3", not in the data, is kept

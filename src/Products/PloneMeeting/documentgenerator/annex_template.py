@@ -5,14 +5,13 @@ When ConfigurablePODTemplate.template_annex_type is defined, the document is
 rendered from the annex of this type instead of the POD template file.
 The annex is written by item creators, so it is untrusted:
 - its POD expressions and statements are evaluated with RestrictedPython and
-  the only names available are the data returned by the Zope admin defined
-  ConfigurablePODTemplate.template_annex_data_expr and some builtins,
-  appy functions (xhtml, document, pod, ...) are not available;
+  the only names available are the texts returned by the Zope admin defined
+  ConfigurablePODTemplate.template_annex_data_expr, appy functions (xhtml,
+  document, pod, ...) and builtins (len, range, ...) are not available;
 - images are not available in the POD context, an image of the annex named
   like a data key is replaced by the image given in the data.
 """
 
-from AccessControl import safe_builtins
 from AccessControl.ZopeGuards import get_safe_globals
 from AccessControl.ZopeGuards import guarded_getattr
 from appy.pod.restricted import Evaluator as RestrictedEvaluator
@@ -24,7 +23,6 @@ from PIL import Image
 from Products.PloneMeeting.config import PloneMeetingError
 from Products.PloneMeeting.utils import _base_extra_expr_ctx
 from RestrictedPython import compile_restricted
-from RestrictedPython.Limits import limited_range
 
 import re
 import six
@@ -32,15 +30,9 @@ import zipfile
 
 
 # names usable in a template annex, besides the data
-TEMPLATE_ANNEX_BUILTINS = dict(
-    [(name, safe_builtins[name]) for name in (
-        'None', 'True', 'False', 'enumerate', 'float', 'int', 'len', 'max', 'min', 'round', 'str')])
-TEMPLATE_ANNEX_BUILTINS['range'] = limited_range
-TEMPLATE_ANNEX_BUILTINS['sorted'] = sorted
-TEMPLATE_ANNEX_BUILTINS['unicode'] = six.text_type
+TEMPLATE_ANNEX_BUILTINS = {'None': None, 'True': True, 'False': False}
 
 TEMPLATE_ANNEX_DATA_KEY = re.compile(r'^[a-zA-Z]\w*$')
-TEMPLATE_ANNEX_PLAIN_TYPES = six.string_types + six.integer_types + (float, bool, type(None))
 # an annex is unzipped and parsed when rendered, refuse too big annexes
 TEMPLATE_ANNEX_MAX_SIZE = 100 * 1024 * 1024
 
@@ -57,7 +49,7 @@ WRONG_DATA = u'The "template_annex_data_expr" of POD template "{0}" must return 
 WRONG_DATA_KEY = u'Key "{0}" returned by the "template_annex_data_expr" of POD template "{1}" ' \
     u'is not valid, it must be a name not starting with "_"!'
 WRONG_DATA_VALUE = u'Value of key "{0}" returned by the "template_annex_data_expr" of POD template "{1}" ' \
-    u'contains a "{2}", only text, numbers, booleans, None, lists and dicts of these and images are allowed!'
+    u'is a "{2}", only texts, None and images are allowed!'
 WRONG_ANNEX_SIZE = u'Annex "{0}" is too big to be used as template!'
 WRONG_ANNEX_DTD = u'Annex "{0}" can not be used as template, file "{1}" contains a DTD!'
 
@@ -76,22 +68,6 @@ def get_template_annex(context, pod_template):
             return context.get(infos['id'])
 
 
-def _check_plain_value(key, value, pod_template):
-    """Raise if p_value is not only made of plain values."""
-    if isinstance(value, TEMPLATE_ANNEX_PLAIN_TYPES):
-        return
-    if isinstance(value, (list, tuple)):
-        for sub_value in value:
-            _check_plain_value(key, sub_value, pod_template)
-        return
-    if isinstance(value, dict):
-        for sub_key, sub_value in value.items():
-            _check_plain_value(key, sub_key, pod_template)
-            _check_plain_value(key, sub_value, pod_template)
-        return
-    raise PloneMeetingError(WRONG_DATA_VALUE.format(key, pod_template.getId(), type(value).__name__))
-
-
 def _is_image(value):
     """An image is an object having data and an image content type, like a NamedImage."""
     return hasattr(value, 'data') and (getattr(value, 'contentType', None) or '').startswith('image/')
@@ -100,7 +76,7 @@ def _is_image(value):
 def get_template_annex_data(context, pod_template):
     """Evaluate p_pod_template.template_annex_data_expr on p_context and
        return a tuple (data, images): images are the values that are images,
-       data are the other values, only made of plain values.
+       data are the other values, texts or None.
        Raise if the expression does not return a dict of valid keys and values."""
     data = _evaluateExpression(
         context,
@@ -117,15 +93,15 @@ def get_template_annex_data(context, pod_template):
             raise PloneMeetingError(WRONG_DATA_KEY.format(key, pod_template.getId()))
         if _is_image(value):
             images[key] = data.pop(key)
-        else:
-            _check_plain_value(key, value, pod_template)
+        elif value is not None and not isinstance(value, six.string_types):
+            raise PloneMeetingError(WRONG_DATA_VALUE.format(key, pod_template.getId(), type(value).__name__))
     return data, images
 
 
 class TemplateAnnexEvaluator(RestrictedEvaluator):
     """appy evaluator for template annexes: expressions are evaluated with
        RestrictedPython and Zope guards, the only names available are the
-       given p_data keys and TEMPLATE_ANNEX_BUILTINS."""
+       given p_data keys and TEMPLATE_ANNEX_BUILTINS (None, True, False)."""
 
     def __init__(self, data):
         # only keep the hooks used by RestrictedPython (_getitem_, _getiter_, ...)

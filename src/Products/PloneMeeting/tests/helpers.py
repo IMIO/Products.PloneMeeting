@@ -465,7 +465,7 @@ class PloneMeetingTestingHelpers(object):
             template_annex_type=annex_type.UID(),
             template_annex_data_expr=u"python: {"
             u"'title': context.Title(), "
-            u"'signatories': [{'name': u'Jane Doe'}, {'name': u'John Doe'}], "
+            u"'city': u'Charleroi', "
             u"'signature_1': portal.contacts.person1.signature, "
             u"'signature_2': None}")
         self.changeUser('pmCreator1')

@@ -96,17 +96,13 @@ class testAnnexTemplate(PloneMeetingTestCase):
 
     def test_pm_get_template_annex_data(self):
         """template_annex_data_expr must return a dict of names not starting with "_",
-           images are returned separately, other values must be plain values."""
+           images are returned separately, other values must be texts or None."""
         pod_template, annex_type, item = self._setup_template_annex()
         self.changeUser('pmCreator1')
         person1 = self.portal.contacts.get('person1')
         person1.signature = self._signature()
         data, images = get_template_annex_data(item, pod_template)
-        self.assertEqual(
-            data,
-            {'title': 'Item title',
-             'signatories': [{'name': u'Jane Doe'}, {'name': u'John Doe'}],
-             'signature_2': None})
+        self.assertEqual(data, {'title': 'Item title', 'city': u'Charleroi', 'signature_2': None})
         self.assertEqual(images, {'signature_1': person1.signature})
         # empty expression
         pod_template.template_annex_data_expr = None
@@ -115,8 +111,10 @@ class testAnnexTemplate(PloneMeetingTestCase):
         for expr in (u"python: ['title']",
                      u"python: {'_title': u'Title'}",
                      u"python: {'1title': u'Title'}",
+                     u"python: {'number': 1}",
+                     u"python: {'titles': [u'Title']}",
+                     u"python: {'infos': {'title': u'Title'}}",
                      u"python: {'item': context}",
-                     u"python: {'items': [{'item': context}]}",
                      u"python: {'signatures': [portal.contacts.person1.signature]}"):
             pod_template.template_annex_data_expr = expr
             self.assertRaises(PloneMeetingError, get_template_annex_data, item, pod_template)
@@ -126,9 +124,9 @@ class testAnnexTemplate(PloneMeetingTestCase):
 
     def test_pm_TemplateAnnexEvaluator(self):
         """Expressions of a template annex are evaluated with RestrictedPython and the
-           only names available are the data and some builtins, appy functions
-           and the context given to the renderer are not available."""
-        data = {'title': u'Item title', 'signatories': [{'name': u'John Doe'}, {'name': u'Jane Doe'}]}
+           only names available are the data, None, True and False, appy functions,
+           builtins and the context given to the renderer are not available."""
+        data = {'title': u'Item title', 'city': u'Charleroi'}
         evaluator = TemplateAnnexEvaluator(data)
         renderer = Renderer(
             os.path.join(os.path.dirname(__file__), 'template_annex.ods'),
@@ -138,12 +136,10 @@ class testAnnexTemplate(PloneMeetingTestCase):
         # the context built by appy for the template
         context = renderer.getCompleteContext({'cfg': self.meetingConfig})
         self.assertEqual(sorted(name for name in context if not name.startswith('_')),
-                         ['signatories', 'title'])
+                         ['city', 'title'])
+        self.assertEqual(evaluator.run("title", context), u'Item title')
         self.assertEqual(evaluator.run("title.upper()", context), u'ITEM TITLE')
-        self.assertEqual(evaluator.run("len(signatories)", context), 2)
-        self.assertEqual(evaluator.run("sorted([s['name'] for s in signatories])", context),
-                         [u'Jane Doe', u'John Doe'])
-        self.assertEqual(evaluator.run("range(3)", context), [0, 1, 2])
+        self.assertTrue(evaluator.run("city is not None", context))
         for expr, error in (("cfg", NameError),
                             ("xhtml('<b>x</b>')", NameError),
                             ("document(at='/etc/hostname')", NameError),
@@ -152,9 +148,10 @@ class testAnnexTemplate(PloneMeetingTestCase):
                             ("file('/etc/hostname')", NameError),
                             ("open('/etc/hostname')", NameError),
                             ("getattr(title, 'upper')", NameError),
+                            ("len(title)", NameError),
+                            ("range(3)", NameError),
                             ("title.__class__", SyntaxError),
-                            ("'{0.__class__}'.format(title)", Unauthorized),
-                            ("range(100000)", ValueError)):
+                            ("'{0.__class__}'.format(title)", Unauthorized)):
             self.assertRaises(error, evaluator.run, expr, context)
 
     def test_pm_prepare_template_annex(self):
