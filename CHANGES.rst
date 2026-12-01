@@ -195,8 +195,12 @@ Changelog
 - Added fields `ConfigurablePODTemplate.template_annex_type` and
   `ConfigurablePODTemplate.template_annex_data_expr` to generate a document from
   an annex of the element instead of the POD template file: the first annex of
-  this type (category or subcategory) the user may see having the format of the
-  POD template file, the POD template may not be generated when there is no such annex.
+  this type (category or subcategory) the user may see that may be generated in
+  every format of the POD template (an ODT for odt, doc, docx, rtf, an ODS for
+  ods, csv, xls, xlsx, both for pdf), the POD template may not be generated when
+  there is no such annex.  Such a POD template does not need an `odt_file`
+  (unless reusable), the `validate_pod_file` invariant of
+  `collective.documentgenerator` is overridden in `monkey.py`.
   As this annex is uploaded by users, it is rendered with a context only holding the
   texts and images returned by `template_annex_data_expr`, expressions are evaluated
   with `RestrictedPython`, other appy functions (`xhtml`, `pod`, ...) and builtins
@@ -207,8 +211,8 @@ Changelog
   see `documentgenerator.annex_template`.
   `template_annex_data_expr` receives the usual names (`_base_extra_expr_ctx`),
   `pod_template` and `item` or `meeting` depending on the element.
-  Requires `collective.documentgenerator` with `DocumentGenerationView.get_document_template`
-  and `DocumentGenerationView.get_evaluator` (3.51+).
+  Requires `collective.documentgenerator` with `DocumentGenerationView.get_document_template`,
+  `DocumentGenerationView.get_evaluator` and managing POD templates without `odt_file` (3.51+).
   [gbastien]
 
 4.2.28.24 (2026-09-30)

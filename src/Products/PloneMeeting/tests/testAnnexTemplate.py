@@ -16,6 +16,7 @@ from Products.PloneMeeting.documentgenerator.annex_template import TemplateAnnex
 from Products.PloneMeeting.documentgenerator.annex_template import TemplateAnnexImage
 from Products.PloneMeeting.tests.PloneMeetingTestCase import PloneMeetingTestCase
 from zope.event import notify
+from zope.interface import Invalid
 from zope.lifecycleevent import ObjectModifiedEvent
 
 import os
@@ -33,7 +34,9 @@ class testAnnexTemplate(PloneMeetingTestCase):
 
     def test_pm_get_template_annex(self):
         """The template annex is the first annex of the template_annex_type (category or
-           subcategory) the current user may see having the format of the POD template file."""
+           subcategory) the current user may see that may be generated in every format of
+           the POD template (pod_formats), an ODT for odt, doc, docx, rtf, an ODS for ods,
+           csv, xls, xlsx, both for pdf."""
         cfg = self.meetingConfig
         pod_template, annex_type, item = self._setup_template_annex()
         self.changeUser('pmCreator1')
@@ -41,9 +44,18 @@ class testAnnexTemplate(PloneMeetingTestCase):
         # annex of another type
         other_type_annex = self.addAnnex(item, annexFile=u'template_annex.ods')
         # annex of the type but in another format
-        self.addAnnex(item, annexType='item-annex', annexFile=self.annexFileODT)
+        odt_annex = self.addAnnex(item, annexType='item-annex', annexFile=self.annexFileODT)
         self._clean_categorized_elements_cache()
         self.assertIsNone(get_template_annex(item, pod_template))
+        # an ODT annex may be generated as PDF
+        pod_template.pod_formats = ['pdf']
+        self._clean_categorized_elements_cache()
+        self.assertEqual(get_template_annex(item, pod_template), odt_annex)
+        # but not in both ODT and ODS formats
+        pod_template.pod_formats = ['odt', 'ods']
+        self._clean_categorized_elements_cache()
+        self.assertIsNone(get_template_annex(item, pod_template))
+        pod_template.pod_formats = ['ods']
         # first annex of the type and format is used
         annex1 = self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex.ods')
         annex2 = self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex.ods')
@@ -199,6 +211,43 @@ class testAnnexTemplate(PloneMeetingTestCase):
             self.assertRaises(PloneMeetingError, check_template_annex, annex)
         finally:
             annex_template.TEMPLATE_ANNEX_MAX_SIZE = max_size
+
+    def test_pm_TemplateAnnexWithoutFile(self):
+        """A POD template using a template_annex_type does not need an odt_file,
+           unless it is reusable (validate_pod_file invariant of collective.documentgenerator
+           is overridden), and it does not break when styles are updated."""
+        pod_template, annex_type, item = self._setup_template_annex()
+        self.assertIsNone(pod_template.odt_file)
+        schema = pod_template.getTypeInfo().lookupSchema()
+        self.assertIsNone(schema.validateInvariants(pod_template))
+        pod_template.is_reusable = True
+        self.assertRaises(Invalid, schema.validateInvariants, pod_template)
+        pod_template.is_reusable = False
+        pod_template.template_annex_type = None
+        self.assertRaises(Invalid, schema.validateInvariants, pod_template)
+        pod_template.template_annex_type = annex_type.UID()
+        # a DashboardPODTemplate, without template_annex_type field, still needs a file
+        dashboard_template = [template for template in self.meetingConfig.podtemplates.objectValues()
+                              if template.portal_type == 'DashboardPODTemplate'][0]
+        dashboard_schema = dashboard_template.getTypeInfo().lookupSchema()
+        self.assertIsNone(dashboard_schema.validateInvariants(dashboard_template))
+        dashboard_file = dashboard_template.odt_file
+        dashboard_template.odt_file = None
+        self.assertRaises(Invalid, dashboard_schema.validateInvariants, dashboard_template)
+        dashboard_template.odt_file = dashboard_file
+
+        # styles of a POD template without odt_file are not updated
+        self.changeUser('admin')
+        style_template = self.catalog(portal_type='StyleTemplate')[0].getObject()
+        pod_template.style_template = [style_template.UID()]
+        notify(ObjectModifiedEvent(pod_template))
+        notify(ObjectModifiedEvent(style_template))
+        self.assertIsNone(pod_template.odt_file)
+        # the MeetingConfig view does not display a missing file
+        self.request.set('pageName', 'doc')
+        html = self.meetingConfig.restrictedTraverse('meetingconfig_view')()
+        self.assertIn(pod_template.Title(), html)
+        self.assertNotIn('NOT FOUND?', html)
 
 
 def test_suite():

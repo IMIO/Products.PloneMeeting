@@ -449,8 +449,9 @@ class PloneMeetingTestingHelpers(object):
         return pod_template, annex_type, item
 
     def _setup_template_annex(self):
-        """Create an ODS POD template using the annex of type "item-annex" as
-           template and an item created by pmCreator1, see tests/template_annex.ods."""
+        """Create an ODS POD template, without odt_file, using the annex of type
+           "item-annex" as template and an item created by pmCreator1,
+           see tests/template_annex.ods."""
         cfg = self.meetingConfig
         annex_type = cfg.annexes_types.item_annexes.get('item-annex')
         original_member_id = self.member.getId()
@@ -459,7 +460,7 @@ class PloneMeetingTestingHelpers(object):
         pod_template = self.create(
             'ConfigurablePODTemplate',
             title='Template annex',
-            odt_file=self._annex_file_content(annexFile=u'template_annex.ods'),
+            tal_condition=u'',
             pod_formats=['ods'],
             pod_portal_types=[cfg.getItemTypeName()],
             template_annex_type=annex_type.UID(),

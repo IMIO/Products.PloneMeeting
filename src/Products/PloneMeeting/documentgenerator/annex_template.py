@@ -18,6 +18,9 @@ from AccessControl.ZopeGuards import get_safe_globals
 from AccessControl.ZopeGuards import guarded_getattr
 from appy.pod.restricted import Evaluator as RestrictedEvaluator
 from collective.behavior.talcondition.utils import _evaluateExpression
+from collective.documentgenerator.config import NEUTRAL_FORMATS
+from collective.documentgenerator.config import ODS_FORMATS
+from collective.documentgenerator.config import ODT_FORMATS
 from collective.iconifiedcategory.utils import get_categorized_elements
 from io import BytesIO
 from PIL import Image
@@ -36,6 +39,11 @@ import zipfile
 TEMPLATE_ANNEX_BUILTINS = {'None': None, 'True': True, 'False': False}
 
 TEMPLATE_ANNEX_DATA_KEY = re.compile(r'^[a-zA-Z]\w*$')
+# formats an annex used as template may be generated in, by content type
+TEMPLATE_ANNEX_FORMATS = {
+    'application/vnd.oasis.opendocument.text': [name for name, title in ODT_FORMATS + NEUTRAL_FORMATS],
+    'application/vnd.oasis.opendocument.spreadsheet': [name for name, title in ODS_FORMATS + NEUTRAL_FORMATS],
+}
 # an annex is unzipped and parsed when rendered, refuse too big annexes
 TEMPLATE_ANNEX_MAX_SIZE = 100 * 1024 * 1024
 # arguments of appy "document" that may not be used in a template annex:
@@ -54,16 +62,23 @@ WRONG_DOCUMENT_ARG = u'"{0}" may not be used with "document" in a template annex
 WRONG_DOCUMENT_CONTENT = u'"document" may only insert an image of the data in a template annex, got a "{0}"!'
 
 
+def _template_annex_content_types(pod_template):
+    """Content types of annexes that may be generated in every format of p_pod_template."""
+    formats = set(pod_template.get_available_formats())
+    return [content_type for content_type, content_type_formats in TEMPLATE_ANNEX_FORMATS.items()
+            if formats.issubset(content_type_formats)]
+
+
 def get_template_annex(context, pod_template):
     """Return the annex of p_context used as template by p_pod_template :
        the first annex of type p_pod_template.template_annex_type (category or
-       subcategory) the current user may see, having the same content type as
-       the p_pod_template file, or None."""
+       subcategory) the current user may see, that may be generated in every
+       format of p_pod_template (pod_formats), or None."""
     annex_type_uid = pod_template.template_annex_type
     for infos in get_categorized_elements(
             context,
             sort_on='getObjPositionInParent',
-            filters={'contentType': pod_template.get_file().contentType}):
+            filters={'contentType': _template_annex_content_types(pod_template)}):
         if annex_type_uid in (infos['category_uid'], infos['subcategory_uid']):
             return context.get(infos['id'])
 
