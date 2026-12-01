@@ -10,8 +10,8 @@ from plone.namedfile.file import NamedImage
 from Products.PloneMeeting.config import PloneMeetingError
 from Products.PloneMeeting.documentgenerator import annex_template
 from Products.PloneMeeting.documentgenerator.annex_template import check_template_annex
-from Products.PloneMeeting.documentgenerator.annex_template import get_template_annex
 from Products.PloneMeeting.documentgenerator.annex_template import get_template_annex_data
+from Products.PloneMeeting.documentgenerator.annex_template import get_template_annexes
 from Products.PloneMeeting.documentgenerator.annex_template import TemplateAnnexEvaluator
 from Products.PloneMeeting.documentgenerator.annex_template import TemplateAnnexImage
 from Products.PloneMeeting.tests.PloneMeetingTestCase import PloneMeetingTestCase
@@ -32,38 +32,38 @@ class testAnnexTemplate(PloneMeetingTestCase):
         with open(os.path.join(os.path.dirname(__file__), 'dot.gif'), 'rb') as f:
             return NamedImage(f.read(), filename=u'dot.gif')
 
-    def test_pm_get_template_annex(self):
-        """The template annex is the first annex of the template_annex_type (category or
+    def test_pm_get_template_annexes(self):
+        """The template annexes are the annexes of the template_annex_type (category or
            subcategory) the current user may see that may be generated in every format of
            the POD template (pod_formats), an ODT for odt, doc, docx, rtf, an ODS for ods,
-           csv, xls, xlsx, both for pdf."""
+           csv, xls, xlsx, both for pdf, in their order."""
         cfg = self.meetingConfig
         pod_template, annex_type, item = self._setup_template_annex()
         self.changeUser('pmCreator1')
-        self.assertIsNone(get_template_annex(item, pod_template))
+        self.assertEqual(get_template_annexes(item, pod_template), [])
         # annex of another type
         other_type_annex = self.addAnnex(item, annexFile=u'template_annex.ods')
         # annex of the type but in another format
         odt_annex = self.addAnnex(item, annexType='item-annex', annexFile=self.annexFileODT)
         self._clean_categorized_elements_cache()
-        self.assertIsNone(get_template_annex(item, pod_template))
+        self.assertEqual(get_template_annexes(item, pod_template), [])
         # an ODT annex may be generated as PDF
         pod_template.pod_formats = ['pdf']
         self._clean_categorized_elements_cache()
-        self.assertEqual(get_template_annex(item, pod_template), odt_annex)
+        self.assertEqual(get_template_annexes(item, pod_template), [odt_annex])
         # but not in both ODT and ODS formats
         pod_template.pod_formats = ['odt', 'ods']
         self._clean_categorized_elements_cache()
-        self.assertIsNone(get_template_annex(item, pod_template))
+        self.assertEqual(get_template_annexes(item, pod_template), [])
         pod_template.pod_formats = ['ods']
-        # first annex of the type and format is used
+        # annexes of the type and format, in their order
         annex1 = self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex.ods')
         annex2 = self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex.ods')
         self._clean_categorized_elements_cache()
-        self.assertEqual(get_template_annex(item, pod_template), annex1)
+        self.assertEqual(get_template_annexes(item, pod_template), [annex1, annex2])
         item.moveObjectsToTop([annex2.getId()])
         self._clean_categorized_elements_cache()
-        self.assertEqual(get_template_annex(item, pod_template), annex2)
+        self.assertEqual(get_template_annexes(item, pod_template), [annex2, annex1])
 
         # a confidential annex the user may not see is not used
         self._setPowerObserverStates(states=(self._stateMappingFor('itemcreated'), ))
@@ -73,7 +73,7 @@ class testAnnexTemplate(PloneMeetingTestCase):
         notify(ObjectModifiedEvent(annex2))
         self.changeUser('powerobserver1')
         self._clean_categorized_elements_cache()
-        self.assertEqual(get_template_annex(item, pod_template), annex1)
+        self.assertEqual(get_template_annexes(item, pod_template), [annex1])
 
         # template_annex_type may be a category, annexes of its subcategories
         # are used, or a subcategory
@@ -81,18 +81,18 @@ class testAnnexTemplate(PloneMeetingTestCase):
         subcategory = financial_analysis.get('financial-analysis-sub-annex')
         pod_template.template_annex_type = financial_analysis.UID()
         self._clean_categorized_elements_cache()
-        self.assertEqual(get_template_annex(item, pod_template), other_type_annex)
+        self.assertEqual(get_template_annexes(item, pod_template), [other_type_annex])
         pod_template.template_annex_type = subcategory.UID()
         self._clean_categorized_elements_cache()
-        self.assertIsNone(get_template_annex(item, pod_template))
+        self.assertEqual(get_template_annexes(item, pod_template), [])
         self.changeUser('pmCreator1')
         other_type_annex.content_category = calculate_category_id(subcategory)
         notify(ObjectModifiedEvent(other_type_annex))
         self._clean_categorized_elements_cache()
-        self.assertEqual(get_template_annex(item, pod_template), other_type_annex)
+        self.assertEqual(get_template_annexes(item, pod_template), [other_type_annex])
         pod_template.template_annex_type = financial_analysis.UID()
         self._clean_categorized_elements_cache()
-        self.assertEqual(get_template_annex(item, pod_template), other_type_annex)
+        self.assertEqual(get_template_annexes(item, pod_template), [other_type_annex])
 
     def test_pm_get_template_annex_data(self):
         """template_annex_data_expr must return a dict of names not starting with "_",

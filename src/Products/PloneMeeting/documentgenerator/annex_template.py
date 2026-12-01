@@ -69,18 +69,17 @@ def _template_annex_content_types(pod_template):
             if formats.issubset(content_type_formats)]
 
 
-def get_template_annex(context, pod_template):
-    """Return the annex of p_context used as template by p_pod_template :
-       the first annex of type p_pod_template.template_annex_type (category or
-       subcategory) the current user may see, that may be generated in every
-       format of p_pod_template (pod_formats), or None."""
+def get_template_annexes(context, pod_template):
+    """Return the annexes of p_context used as template by p_pod_template, in
+       their order: annexes of type p_pod_template.template_annex_type (category
+       or subcategory) the current user may see, that may be generated in every
+       format of p_pod_template (pod_formats)."""
     annex_type_uid = pod_template.template_annex_type
-    for infos in get_categorized_elements(
+    return [context.get(infos['id']) for infos in get_categorized_elements(
             context,
             sort_on='getObjPositionInParent',
-            filters={'contentType': _template_annex_content_types(pod_template)}):
-        if annex_type_uid in (infos['category_uid'], infos['subcategory_uid']):
-            return context.get(infos['id'])
+            filters={'contentType': _template_annex_content_types(pod_template)})
+            if annex_type_uid in (infos['category_uid'], infos['subcategory_uid'])]
 
 
 def check_template_annex(annex):

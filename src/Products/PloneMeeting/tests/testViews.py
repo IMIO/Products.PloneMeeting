@@ -10,6 +10,7 @@ from appy.pod.actions import EvaluationError
 from collective.contact.plonegroup.utils import get_own_organization
 from collective.documentgenerator.interfaces import IGenerablePODTemplates
 from collective.eeafaceted.dashboard.interfaces import IDashboardGenerablePODTemplates
+from collective.iconifiedcategory.utils import calculate_category_id
 from copy import deepcopy
 from datetime import datetime
 from ftw.labels.interfaces import ILabeling
@@ -1055,6 +1056,73 @@ class testViews(PloneMeetingTestCase):
         self.changeUser('pmCreator1')
         view(normal_pod_template.UID(), 'ods')
         self.assertEqual(item.Title(), 'Hacked')
+
+    def test_pm_GenerateTemplateAnnexes(self):
+        """When several annexes are used as template, a document is generated
+           from each of them: downloaded as a zip, sent as several attachments,
+           merged in the export PDF and stored in the annexes used as template."""
+        cfg = self.meetingConfig
+        pod_template, annex_type, item = self._setup_template_annex()
+        self.changeUser('pmCreator1')
+        annex1 = self.addAnnex(item, annexTitle=u'Template 1', annexType='item-annex',
+                               annexFile=u'template_annex.ods')
+        annex2 = self.addAnnex(item, annexTitle=u'Template 2', annexType='item-annex',
+                               annexFile=u'template_annex.ods')
+        self._clean_categorized_elements_cache()
+        view = item.restrictedTraverse('@@document-generation')
+
+        # download, a zip of the generated documents, named like the annexes files
+        generated = zipfile.ZipFile(io.BytesIO(view(pod_template.UID(), 'ods')))
+        self.assertEqual(self.request.RESPONSE.getHeader('content-type'), 'application/zip')
+        self.assertEqual(generated.namelist(), ['template_annex.ods', 'template_annex (2).ods'])
+        for name in generated.namelist():
+            content = zipfile.ZipFile(io.BytesIO(generated.read(name))).read('content.xml')
+            self.assertIn('<text:p>Item title</text:p>', content)
+
+        # sent to a mailing list, every document is attached
+        pod_template.mailing_lists = "list1;python:True;user1@test.be"
+        self.request.set('template_uid', pod_template.UID())
+        self.request.set('mailinglist_name', 'list1')
+        view(pod_template.UID(), 'ods')
+        self.assertEqual(
+            IStatusMessage(self.request).show()[-1].message,
+            translate('pt_mailing_sent',
+                      domain='PloneMeeting',
+                      mapping={'recipients': "user1@test.be"},
+                      context=self.request))
+        self.request.set('mailinglist_name', '')
+
+        # export PDF, the generated documents are merged
+        pod_template.pod_formats = ['ods', 'pdf']
+        self.assertEqual(len(view.get_generated_documents(pod_template.UID(), 'pdf')), 2)
+        self._enable_action('export_pdf')
+        form = item.restrictedTraverse('@@item-export-pdf-form')
+        self.request['form.widgets.elements'] = [pod_template.UID() + '__pdf']
+        form.update()
+        res = form.handleApply(form, None)
+        res.seek(0)
+        self.assertTrue("Pages\n/Count 2" in res.read())
+
+        # stored as annex, the annexes used as template are replaced by the generated
+        # documents and use the store_as_annex annex type, here a decision annex type
+        decision_annex_type = cfg.annexes_types.item_decision_annexes.get(self.annexFileTypeDecision)
+        pod_template.store_as_annex = decision_annex_type.UID()
+        self.changeUser('pmManager')
+        self.request.set('store_as_annex', '1')
+        self.request.set('HTTP_REFERER', item.absolute_url())
+        view = item.restrictedTraverse('@@document-generation')
+        view(pod_template.UID(), 'ods')
+        self.assertEqual(get_annexes(item, portal_types=['annexDecision']), [annex1, annex2])
+        for annex in (annex1, annex2):
+            self.assertEqual(annex.content_category, calculate_category_id(decision_annex_type))
+            self.assertEqual(annex.used_pod_template_id, pod_template.getId())
+            self.assertEqual(annex.Title(), pod_template.Title())
+            self.assertIsNone(annex.scan_id)
+            content = zipfile.ZipFile(io.BytesIO(annex.file.data)).read('content.xml')
+            self.assertIn('<text:p>Item title</text:p>', content)
+        # no more annex to use as template
+        self._clean_categorized_elements_cache()
+        self.assertFalse(pod_template.can_be_generated(item))
 
     def test_pm_ItemMoreInfos(self):
         '''Test the @@item-more-infos view, especially getItemsListVisibleFields

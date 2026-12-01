@@ -225,6 +225,16 @@ Changelog
   Requires `collective.iconifiedcategory` with `accepted_formats` (0.78+) and
   `imio.annex` checking it in quickupload.
   [gbastien]
+- When several annexes are used as template by a `ConfigurablePODTemplate` (`template_annex_type`),
+  a document is generated from each of them: the download returns a zip of the generated
+  documents (named like the annexes files), the mailing list attaches every document, the
+  item export PDF form merges them and storing as annex replaces each annex used as
+  template by its generated document (its file, title, annex type and `portal_type` are
+  updated, no `scan_id` as such a template can not print it).
+  `PMDocumentGenerationView.storePodTemplateAsAnnex`, `_sendPodTemplate` and
+  `_sendToRecipients` now receive the generated documents, see `_generate_documents`,
+  added `PMDocumentGenerationView.get_generated_documents`.
+  [gbastien]
 
 4.2.28.24 (2026-09-30)
 ----------------------
