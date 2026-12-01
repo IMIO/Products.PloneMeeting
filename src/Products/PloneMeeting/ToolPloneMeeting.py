@@ -18,11 +18,13 @@ from collective.documentviewer.async import queueJob
 from collective.documentviewer.settings import GlobalSettings
 from collective.iconifiedcategory.behaviors.iconifiedcategorization import IconifiedCategorization
 from collective.iconifiedcategory.interfaces import IIconifiedPreview
+from collective.iconifiedcategory.utils import accepted_formats_label
 from collective.iconifiedcategory.utils import calculate_category_id
 from collective.iconifiedcategory.utils import get_categories
 from collective.iconifiedcategory.utils import get_categorized_elements
 from collective.iconifiedcategory.utils import get_category_object
 from collective.iconifiedcategory.utils import get_config_root
+from collective.iconifiedcategory.utils import is_accepted_format
 from collective.iconifiedcategory.utils import update_all_categorized_elements
 from datetime import datetime
 from DateTime import DateTime
@@ -1243,10 +1245,10 @@ class ToolPloneMeeting(UniqueObject, OrderedBaseFolder, BrowserDefaultMixin):
                                 plone_utils.addPortalMessage(msg, 'info')
                                 unrestrictedRemoveGivenObject(newAnnex)
                                 continue
-                            elif new_annex_category.only_pdf and \
-                                    newAnnex.file.contentType != 'application/pdf':
-                                msg = translate('annex_not_kept_because_only_pdf_annex_type_warning',
-                                                mapping={'annexTitle': safe_unicode(newAnnex.Title())},
+                            elif not is_accepted_format(new_annex_category, newAnnex.file.contentType):
+                                msg = translate('annex_not_kept_because_format_not_accepted_warning',
+                                                mapping={'annexTitle': safe_unicode(newAnnex.Title()),
+                                                         'formats': accepted_formats_label(new_annex_category)},
                                                 domain='PloneMeeting',
                                                 context=self.REQUEST)
                                 plone_utils.addPortalMessage(msg, 'warning')

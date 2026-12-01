@@ -214,6 +214,17 @@ Changelog
   Requires `collective.documentgenerator` with `DocumentGenerationView.get_document_template`,
   `DocumentGenerationView.get_evaluator` and managing POD templates without `odt_file` (3.51+).
   [gbastien]
+- Annex types `only_pdf` replaced by `accepted_formats` (`collective.iconifiedcategory`),
+  a multiselect of the formats (PDF, ODT, ODS) an annex of this type may use, so for
+  example an annex type used by `ConfigurablePODTemplate.template_annex_type` may only
+  hold ODS files.  When duplicating an item or sending it to another `MeetingConfig`,
+  an annex in a format not accepted by its annex type is not kept, the message is now
+  `annex_not_kept_because_format_not_accepted_warning` and ` [${formats} required]`
+  in the duplication form.  `AnnexTypeDescriptor` parameter `only_pdf` is replaced by
+  `accepted_formats`.  Upgrade step to `4217.4` upgrades `collective.iconifiedcategory`.
+  Requires `collective.iconifiedcategory` with `accepted_formats` (0.78+) and
+  `imio.annex` checking it in quickupload.
+  [gbastien]
 
 4.2.28.24 (2026-09-30)
 ----------------------

@@ -565,7 +565,7 @@ class ToolInitializer:
             show_preview=at.show_preview,
             description=at.description,
             after_scan_change_annex_type_to=at.after_scan_change_annex_type_to,
-            only_pdf=at.only_pdf,
+            accepted_formats=at.accepted_formats,
         )
         # store an empty set in other_mc_correspondences for validation
         # then store intermediate value that will be reworked at the end
