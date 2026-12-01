@@ -1248,7 +1248,7 @@ class ToolPloneMeeting(UniqueObject, OrderedBaseFolder, BrowserDefaultMixin):
                             elif not is_accepted_format(new_annex_category, newAnnex.file.contentType):
                                 msg = translate('annex_not_kept_because_format_not_accepted_warning',
                                                 mapping={'annexTitle': safe_unicode(newAnnex.Title()),
-                                                         'formats': accepted_formats_label(new_annex_category)},
+                                                         'formats': accepted_formats_label(new_annex_category, long_format=True)},
                                                 domain='PloneMeeting',
                                                 context=self.REQUEST)
                                 plone_utils.addPortalMessage(msg, 'warning')

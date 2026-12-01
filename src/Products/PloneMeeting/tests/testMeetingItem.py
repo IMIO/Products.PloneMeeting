@@ -935,7 +935,7 @@ class testMeetingItem(PloneMeetingTestCase):
         self.assertEqual(messages[-4].message, expectedMessage)
         expectedMessage = translate("annex_not_kept_because_format_not_accepted_warning",
                                     mapping={'annexTitle': data['decisionAnnex1'].Title(),
-                                             'formats': 'PDF'},
+                                             'formats': u'Adobe PDF (.pdf)'},
                                     domain='PloneMeeting',
                                     context=self.request)
         self.assertEqual(messages[-2].message, expectedMessage)
@@ -3218,7 +3218,7 @@ class testMeetingItem(PloneMeetingTestCase):
         self.assertTrue(annex_vocab._terms[0].disabled)
         self.assertTrue(annex_vocab._terms[1].disabled)
         # the annex not in an accepted format
-        self.assertEqual(len([term for term in annex_vocab._terms if u' [PDF required]' in term.title]), 1)
+        self.assertEqual(len([term for term in annex_vocab._terms if u' [.pdf required]' in term.title]), 1)
         self.assertEqual(len(annex_decision_vocab), 1)
         self.assertTrue(annex_decision_vocab._terms[0].disabled)
         # terms are escaped
