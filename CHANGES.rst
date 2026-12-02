@@ -235,6 +235,10 @@ Changelog
   `_sendToRecipients` now receive the generated documents, see `_generate_documents`,
   added `PMDocumentGenerationView.get_generated_documents`.
   [gbastien]
+- Fixed `ToolInitializer.addAnnexType` that did not set `accepted_formats` and
+  `only_for_meeting_managers` of the `AnnexSubTypeDescriptor` on the created subtype
+  (`only_for_meeting_managers` of the annex type was set again instead).
+  [gbastien]
 
 4.2.28.24 (2026-09-30)
 ----------------------

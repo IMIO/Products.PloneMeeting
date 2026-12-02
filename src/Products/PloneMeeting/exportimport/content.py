@@ -592,13 +592,14 @@ class ToolInitializer:
                 show_preview=subType.show_preview,
                 after_scan_change_annex_type_to=subType.after_scan_change_annex_type_to,
                 description=subType.description,
+                accepted_formats=subType.accepted_formats,
             )
             if sub_portal_type == 'ItemAnnexContentSubcategory':
                 annexSubType.other_mc_correspondences = set()
             validate_fields(annexSubType, raise_on_errors=True)
             if sub_portal_type == 'ItemAnnexContentSubcategory':
                 annexSubType.other_mc_correspondences = subType.other_mc_correspondences
-                annexType.only_for_meeting_managers = at.only_for_meeting_managers
+                annexSubType.only_for_meeting_managers = subType.only_for_meeting_managers
 
         return annexType
 
