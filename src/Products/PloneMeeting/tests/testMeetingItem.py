@@ -904,7 +904,7 @@ class testMeetingItem(PloneMeetingTestCase):
            if we have annexes on the original item and destination meetingConfig (that could be same
            as original item or another) does not have annex types defined,
            it does not fail but annexes are not kept and a portal message is displayed.
-           Same thing if new annex_type is only_pdf, if new file is not PDF is it not kept.'''
+           Same thing if new annex_type does not accept the file format (accepted_formats).'''
         cfg = self.meetingConfig
         cfg2 = self.meetingConfig2
         # first test when sending to another meetingConfig
@@ -912,8 +912,8 @@ class testMeetingItem(PloneMeetingTestCase):
         self.changeUser('admin')
         self._removeConfigObjectsFor(cfg2, folders=['annexes_types/item_annexes', ])
         self.assertTrue(not cfg2.annexes_types.item_annexes.objectValues())
-        # require only_pdf for decision annex
-        cfg2.annexes_types.item_decision_annexes.objectValues()[0].only_pdf = True
+        # only accept PDF for decision annex
+        cfg2.annexes_types.item_decision_annexes.objectValues()[0].accepted_formats = ['pdf']
         # now create an item, add an annex and clone it to the other meetingConfig
         data = self._setupSendItemToOtherMC(with_annexes=True)
         originalItem = data['originalItem']
@@ -933,8 +933,9 @@ class testMeetingItem(PloneMeetingTestCase):
                                     domain='PloneMeeting',
                                     context=self.request)
         self.assertEqual(messages[-4].message, expectedMessage)
-        expectedMessage = translate("annex_not_kept_because_only_pdf_annex_type_warning",
-                                    mapping={'annexTitle': data['decisionAnnex1'].Title()},
+        expectedMessage = translate("annex_not_kept_because_format_not_accepted_warning",
+                                    mapping={'annexTitle': data['decisionAnnex1'].Title(),
+                                             'formats': u'Adobe PDF (.pdf)'},
                                     domain='PloneMeeting',
                                     context=self.request)
         self.assertEqual(messages[-2].message, expectedMessage)
@@ -952,6 +953,21 @@ class testMeetingItem(PloneMeetingTestCase):
         # annexes were kept
         self.assertEqual(len(get_annexes(clonedItem, portal_types=['annex'])), 2)
         self.assertEqual(len(get_annexes(clonedItem, portal_types=['annexDecision'])), 2)
+
+        # when cloning locally, an annex in a format no more accepted by its annex type is not kept
+        cfg.annexes_types.item_decision_annexes.get(self.annexFileTypeDecision).accepted_formats = ['pdf']
+        clonedItem = originalItem.clone(copyAnnexes=True, copyDecisionAnnexes=True)
+        self.assertEqual(len(get_annexes(clonedItem, portal_types=['annex'])), 2)
+        self.assertEqual(
+            [annex.Title() for annex in get_annexes(clonedItem, portal_types=['annexDecision'])],
+            [data['decisionAnnex2'].Title()])
+        messages = IStatusMessage(self.request).show()
+        expectedMessage = translate("annex_not_kept_because_format_not_accepted_warning",
+                                    mapping={'annexTitle': data['decisionAnnex1'].Title(),
+                                             'formats': u'Adobe PDF (.pdf)'},
+                                    domain='PloneMeeting',
+                                    context=self.request)
+        self.assertEqual(messages[-1].message, expectedMessage)
 
     def test_pm_SendItemToOtherMCWithAdvices(self):
         '''Test that sending an item to another MeetingConfig behaves normaly with advices.
@@ -3179,7 +3195,7 @@ class testMeetingItem(PloneMeetingTestCase):
     def test_pm_ItemDuplicateFormOnlyKeepRelevantAnnexes(self):
         """Test the @@item_duplicate_form that will only let keep annexes that :
            - have no scan_id;
-           - have a PDF file if annex_type only_pdf is True;
+           - have a file in a format accepted by annex_type (accepted_formats);
            - use an annex_type that current user may use."""
         cfg = self.meetingConfig
         self._enable_action('duplication')
@@ -3198,9 +3214,9 @@ class testMeetingItem(PloneMeetingTestCase):
             annexType=annex_type.id,
             scan_id=DEFAULT_SCAN_ID)
         annex_scan_id_id = annex.getId()
-        # add an annex then change annex_type only_pdf to True after
+        # add an annex then only accept PDF on annex_type after
         self.addAnnex(item, annexType='overhead-analysis')
-        cfg.annexes_types.item_annexes.get('overhead-analysis').only_pdf = True
+        cfg.annexes_types.item_annexes.get('overhead-analysis').accepted_formats = ['pdf']
         # make sure annex title is escaped in vocabulary
         annex_decision_meeting_manager = self.addAnnex(
             item,
@@ -3216,6 +3232,8 @@ class testMeetingItem(PloneMeetingTestCase):
         self.assertEqual(len(annex_vocab), 2)
         self.assertTrue(annex_vocab._terms[0].disabled)
         self.assertTrue(annex_vocab._terms[1].disabled)
+        # the annex not in an accepted format
+        self.assertEqual(len([term for term in annex_vocab._terms if u' [.pdf required]' in term.title]), 1)
         self.assertEqual(len(annex_decision_vocab), 1)
         self.assertTrue(annex_decision_vocab._terms[0].disabled)
         # terms are escaped
