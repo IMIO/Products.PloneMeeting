@@ -1104,10 +1104,19 @@ class testViews(PloneMeetingTestCase):
         self.assertTrue("Pages\n/Count 2" in res.read())
 
         # stored as annex, the annexes used as template are replaced by the generated
-        # documents and use the store_as_annex annex type, here a decision annex type
+        # documents and use the store_as_annex annex type, here a decision annex type,
+        # even when they are no more editable (item decided), the security is managed
+        # by the POD template (its condition and may_store_as_annex), not by the annexes permissions
         decision_annex_type = cfg.annexes_types.item_decision_annexes.get(self.annexFileTypeDecision)
         pod_template.store_as_annex = decision_annex_type.UID()
         self.changeUser('pmManager')
+        meeting = self.create('Meeting')
+        item.setDecision(self.decisionText)
+        self.presentItem(item)
+        self.decideMeeting(meeting)
+        self.do(item, 'accept')
+        self.assertFalse(self.hasPermission(ModifyPortalContent, annex1))
+        self.assertFalse(self.hasPermission(ModifyPortalContent, annex2))
         self.request.set('store_as_annex', '1')
         self.request.set('HTTP_REFERER', item.absolute_url())
         view = item.restrictedTraverse('@@document-generation')

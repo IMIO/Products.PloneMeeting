@@ -230,7 +230,9 @@ Changelog
   documents (named like the annexes files), the mailing list attaches every document, the
   item export PDF form merges them and storing as annex replaces each annex used as
   template by its generated document (its file, title, annex type and `portal_type` are
-  updated, no `scan_id` as such a template can not print it).
+  updated, no `scan_id` as such a template can not print it), even when it is no more
+  editable (item decided, ...) as the security is managed by the POD template
+  (its condition and `may_store_as_annex`), not by the annexes permissions.
   `PMDocumentGenerationView.storePodTemplateAsAnnex`, `_sendPodTemplate` and
   `_sendToRecipients` now receive the generated documents, see `_generate_documents`,
   added `PMDocumentGenerationView.get_generated_documents`.

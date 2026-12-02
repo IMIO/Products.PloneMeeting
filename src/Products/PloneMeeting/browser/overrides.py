@@ -1286,7 +1286,10 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
                                 return_portal_msg_code=False):
         '''Store given p_documents (list of (annex or None, filename, data), see
            _generate_documents) as annex using p_pod_template.store_as_annex annex_type uid,
-           when generated from an annex used as template, this annex is updated.'''
+           when generated from an annex used as template, this annex is updated.
+           The security is managed by the POD template (its condition and may_store_as_annex),
+           not by the annexes permissions: an annex used as template is replaced even when
+           it is no more editable (item decided, ...).'''
         using_template_annexes = bool(getattr(pod_template, 'template_annex_type', None))
         # first check if current member is able to store_as_annex
         may_store_as_annex = PMDocumentGeneratorLinksViewlet(
@@ -1406,6 +1409,7 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
             id = INameChooser(self.context).chooseName(id, self.context)
             api.content.create(container=self.context, type=annex_portal_type, id=id, **attrs)
         else:
+            # annex permissions are not checked on purpose, see storePodTemplateAsAnnex
             # annex and annexDecision only differ by their portal_type
             annex.portal_type = annex_portal_type
             for name, value in attrs.items():
