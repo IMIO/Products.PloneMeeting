@@ -133,7 +133,8 @@ def _is_image(value):
 def get_template_annex_data(context, pod_template):
     """Evaluate p_pod_template.template_annex_data_expr on p_context and
        return the data: texts, None and images as TemplateAnnexImage.
-       Raise if the expression does not return a dict of valid keys and values."""
+       An empty expression means no data, otherwise raise if the expression
+       does not return a dict of valid keys and values."""
     extra_expr_ctx = _base_extra_expr_ctx(context, {'pod_template': pod_template})
     # usual names, like in other expressions
     if IMeetingItem.providedBy(context):
@@ -144,8 +145,9 @@ def get_template_annex_data(context, pod_template):
         context,
         expression=pod_template.template_annex_data_expr or u'',
         extra_expr_ctx=extra_expr_ctx,
-        empty_expr_is_true=False,
-        raise_on_error=True) or {}
+        # returned when the expression is empty
+        empty_expr_is_true={},
+        raise_on_error=True)
     if not isinstance(data, dict):
         raise PloneMeetingError(WRONG_DATA.format(pod_template.getId(), type(data).__name__))
     data = dict(data)

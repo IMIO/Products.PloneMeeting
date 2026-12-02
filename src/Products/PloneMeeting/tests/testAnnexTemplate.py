@@ -120,11 +120,15 @@ class testAnnexTemplate(PloneMeetingTestCase):
         self.assertEqual(data, {'title': 'Item title', 'city': u'Charleroi', 'signature_2': None})
         self.assertIsInstance(signature, TemplateAnnexImage)
         self.assertEqual(Image.open(BytesIO(signature.data)).format, 'PNG')
-        # empty expression
-        pod_template.template_annex_data_expr = None
-        self.assertEqual(get_template_annex_data(item, pod_template), {})
-        # wrong results
-        for expr in (u"python: ['title']",
+        # empty expression, no data
+        for expr in (None, u'', u'  '):
+            pod_template.template_annex_data_expr = expr
+            self.assertEqual(get_template_annex_data(item, pod_template), {})
+        # wrong results, an empty result is not considered as no data
+        for expr in (u"python: None",
+                     u"python: False",
+                     u"python: []",
+                     u"python: ['title']",
                      u"python: {'_title': u'Title'}",
                      u"python: {'1title': u'Title'}",
                      u"python: {'document': u'Title'}",

@@ -210,7 +210,8 @@ Changelog
   an image of the data and may not use `at` nor `convertOptions`,
   see `documentgenerator.annex_template`.
   `template_annex_data_expr` receives the usual names (`_base_extra_expr_ctx`),
-  `pod_template` and `item` or `meeting` depending on the element.
+  `pod_template` and `item` or `meeting` depending on the element, an empty
+  expression means no data, any other result must be a dict.
   Requires `collective.documentgenerator` with `DocumentGenerationView.get_document_template`,
   `DocumentGenerationView.get_evaluator` and managing POD templates without `odt_file` (3.51+).
   [gbastien]
