@@ -92,18 +92,24 @@ def _has_dtd(xml):
 
 
 def check_template_annex(annex):
-    """Raise if the ODF (odt/ods) file of p_annex is too big, contains a file
-       with an absolute path or a ".." component (appy unzips it without checking
-       paths, it would be written outside the unzip folder) or contains
-       a DTD (expat used by appy does not protect against entities expansion)."""
+    """Raise if the ODF (odt/ods) file of p_annex is too big (the sizes declared
+       in the zip are not trusted, the files are read up to TEMPLATE_ANNEX_MAX_SIZE),
+       contains a file with an absolute path or a ".." component (appy unzips it
+       without checking paths, it would be written outside the unzip folder) or
+       contains a DTD (expat used by appy does not protect against entities expansion)."""
     odf_file = zipfile.ZipFile(BytesIO(annex.file.data))
     if sum(info.file_size for info in odf_file.infolist()) > TEMPLATE_ANNEX_MAX_SIZE:
         raise PloneMeetingError(WRONG_ANNEX_SIZE.format(annex.getId()))
-    for filename in odf_file.namelist():
-        if filename.startswith('/') or '..' in filename.split('/'):
-            raise PloneMeetingError(WRONG_ANNEX_PATH.format(annex.getId(), filename))
-        if filename.endswith('.xml') and _has_dtd(odf_file.read(filename)):
-            raise PloneMeetingError(WRONG_ANNEX_DTD.format(annex.getId(), filename))
+    size_left = TEMPLATE_ANNEX_MAX_SIZE
+    for info in odf_file.infolist():
+        if info.filename.startswith('/') or '..' in info.filename.split('/'):
+            raise PloneMeetingError(WRONG_ANNEX_PATH.format(annex.getId(), info.filename))
+        data = odf_file.open(info).read(size_left + 1)
+        size_left -= len(data)
+        if size_left < 0:
+            raise PloneMeetingError(WRONG_ANNEX_SIZE.format(annex.getId()))
+        if info.filename.endswith('.xml') and _has_dtd(data):
+            raise PloneMeetingError(WRONG_ANNEX_DTD.format(annex.getId(), info.filename))
 
 
 class TemplateAnnexImage(object):

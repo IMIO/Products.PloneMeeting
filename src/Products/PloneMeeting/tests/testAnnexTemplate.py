@@ -20,6 +20,7 @@ from zope.interface import Invalid
 from zope.lifecycleevent import ObjectModifiedEvent
 
 import os
+import struct
 import tempfile
 import zipfile
 
@@ -220,12 +221,25 @@ class testAnnexTemplate(PloneMeetingTestCase):
                 self._odf_with(original_data, {wrong_path: 'evil'}), filename=u'template_annex.ods')
             self.assertRaises(PloneMeetingError, check_template_annex, annex)
 
-        # a too big annex is refused
-        annex.file = NamedBlobFile(original_data, filename=u'template_annex.ods')
+        # a too big annex is refused, the sizes declared in the zip are not trusted,
+        # declare a size of 0 for a 100 KB file in the zip central directory
+        lying_data = bytearray(self._odf_with(original_data, {'Pictures/big.png': b'\0' * 100000}))
+        big_entry = lying_data.rfind(b'PK\x01\x02')
+        lying_data[big_entry + 24:big_entry + 28] = struct.pack('<I', 0)
+        lying_data = bytes(lying_data)
+        declared_size = sum(info.file_size for info in zipfile.ZipFile(BytesIO(lying_data)).infolist())
         max_size = annex_template.TEMPLATE_ANNEX_MAX_SIZE
-        annex_template.TEMPLATE_ANNEX_MAX_SIZE = 10
         try:
+            # declared sizes
+            annex.file = NamedBlobFile(original_data, filename=u'template_annex.ods')
+            annex_template.TEMPLATE_ANNEX_MAX_SIZE = 10
             self.assertRaises(PloneMeetingError, check_template_annex, annex)
+            # unzipped size
+            annex.file = NamedBlobFile(lying_data, filename=u'template_annex.ods')
+            annex_template.TEMPLATE_ANNEX_MAX_SIZE = declared_size + 10
+            self.assertRaises(PloneMeetingError, check_template_annex, annex)
+            annex_template.TEMPLATE_ANNEX_MAX_SIZE = declared_size + 100000
+            self.assertIsNone(check_template_annex(annex))
         finally:
             annex_template.TEMPLATE_ANNEX_MAX_SIZE = max_size
 
