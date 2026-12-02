@@ -1245,15 +1245,18 @@ class ToolPloneMeeting(UniqueObject, OrderedBaseFolder, BrowserDefaultMixin):
                                 plone_utils.addPortalMessage(msg, 'info')
                                 unrestrictedRemoveGivenObject(newAnnex)
                                 continue
-                            elif not is_accepted_format(new_annex_category, newAnnex.file.contentType):
-                                msg = translate('annex_not_kept_because_format_not_accepted_warning',
-                                                mapping={'annexTitle': safe_unicode(newAnnex.Title()),
-                                                         'formats': accepted_formats_label(new_annex_category, long_format=True)},
-                                                domain='PloneMeeting',
-                                                context=self.REQUEST)
-                                plone_utils.addPortalMessage(msg, 'warning')
-                                unrestrictedRemoveGivenObject(newAnnex)
-                                continue
+                    # the annex type must accept the file format, the annex type may have changed
+                    # (other MeetingConfig) or its accepted_formats may have changed since annex creation
+                    annex_category = get_category_object(newAnnex, newAnnex.content_category)
+                    if not is_accepted_format(annex_category, newAnnex.file.contentType):
+                        msg = translate('annex_not_kept_because_format_not_accepted_warning',
+                                        mapping={'annexTitle': safe_unicode(newAnnex.Title()),
+                                                 'formats': accepted_formats_label(annex_category, long_format=True)},
+                                        domain='PloneMeeting',
+                                        context=self.REQUEST)
+                        plone_utils.addPortalMessage(msg, 'warning')
+                        unrestrictedRemoveGivenObject(newAnnex)
+                        continue
 
                     # if not newPortalType, annex with a scan_id is deleted
                     # if annex portal_type not defined in transfertAnnexWithScanIdTypes
@@ -1287,8 +1290,7 @@ class ToolPloneMeeting(UniqueObject, OrderedBaseFolder, BrowserDefaultMixin):
 
                     # initialize to_print correctly regarding configuration
                     if not destCfg.getKeepOriginalToPrintOfClonedItems():
-                        newAnnex.to_print = \
-                            get_category_object(newAnnex, newAnnex.content_category).to_print
+                        newAnnex.to_print = annex_category.to_print
 
             # Change the proposing group if the item owner does not belong to
             # the defined proposing group, except if p_keepProposingGroup is True

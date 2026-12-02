@@ -954,6 +954,21 @@ class testMeetingItem(PloneMeetingTestCase):
         self.assertEqual(len(get_annexes(clonedItem, portal_types=['annex'])), 2)
         self.assertEqual(len(get_annexes(clonedItem, portal_types=['annexDecision'])), 2)
 
+        # when cloning locally, an annex in a format no more accepted by its annex type is not kept
+        cfg.annexes_types.item_decision_annexes.get(self.annexFileTypeDecision).accepted_formats = ['pdf']
+        clonedItem = originalItem.clone(copyAnnexes=True, copyDecisionAnnexes=True)
+        self.assertEqual(len(get_annexes(clonedItem, portal_types=['annex'])), 2)
+        self.assertEqual(
+            [annex.Title() for annex in get_annexes(clonedItem, portal_types=['annexDecision'])],
+            [data['decisionAnnex2'].Title()])
+        messages = IStatusMessage(self.request).show()
+        expectedMessage = translate("annex_not_kept_because_format_not_accepted_warning",
+                                    mapping={'annexTitle': data['decisionAnnex1'].Title(),
+                                             'formats': u'Adobe PDF (.pdf)'},
+                                    domain='PloneMeeting',
+                                    context=self.request)
+        self.assertEqual(messages[-1].message, expectedMessage)
+
     def test_pm_SendItemToOtherMCWithAdvices(self):
         '''Test that sending an item to another MeetingConfig behaves normaly with advices.
            New item must not contains advices anymore and adviceIndex must be empty.'''
