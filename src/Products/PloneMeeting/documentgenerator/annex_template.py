@@ -58,6 +58,7 @@ WRONG_DATA_VALUE = u'Value of key "{0}" returned by the "template_annex_data_exp
     u'is a "{2}", only texts, None and images are allowed!'
 WRONG_ANNEX_SIZE = u'Annex "{0}" is too big to be used as template!'
 WRONG_ANNEX_DTD = u'Annex "{0}" can not be used as template, file "{1}" contains a DTD!'
+WRONG_ANNEX_PATH = u'Annex "{0}" can not be used as template, file "{1}" has an absolute path or a ".." component!'
 WRONG_DOCUMENT_ARG = u'"{0}" may not be used with "document" in a template annex!'
 WRONG_DOCUMENT_CONTENT = u'"document" may only insert an image of the data in a template annex, got a "{0}"!'
 
@@ -83,12 +84,16 @@ def get_template_annexes(context, pod_template):
 
 
 def check_template_annex(annex):
-    """Raise if the ODF (odt/ods) file of p_annex is too big or contains
+    """Raise if the ODF (odt/ods) file of p_annex is too big, contains a file
+       with an absolute path or a ".." component (appy unzips it without checking
+       paths, it would be written outside the unzip folder) or contains
        a DTD (expat used by appy does not protect against entities expansion)."""
     odf_file = zipfile.ZipFile(BytesIO(annex.file.data))
     if sum(info.file_size for info in odf_file.infolist()) > TEMPLATE_ANNEX_MAX_SIZE:
         raise PloneMeetingError(WRONG_ANNEX_SIZE.format(annex.getId()))
     for filename in odf_file.namelist():
+        if filename.startswith('/') or '..' in filename.split('/'):
+            raise PloneMeetingError(WRONG_ANNEX_PATH.format(annex.getId(), filename))
         if filename.endswith('.xml') and b'<!DOCTYPE' in odf_file.read(filename):
             raise PloneMeetingError(WRONG_ANNEX_DTD.format(annex.getId(), filename))
 

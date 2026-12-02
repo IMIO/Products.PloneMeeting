@@ -183,7 +183,8 @@ class testAnnexTemplate(PloneMeetingTestCase):
             self.assertRaises(error, evaluator.run, expr, context)
 
     def test_pm_check_template_annex(self):
-        """An annex is refused when it is too big or contains a DTD."""
+        """An annex is refused when it is too big, contains a file with an
+           absolute path or a ".." component or contains a DTD."""
         pod_template, annex_type, item = self._setup_template_annex()
         self.changeUser('pmCreator1')
         annex = self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex.ods')
@@ -202,6 +203,19 @@ class testAnnexTemplate(PloneMeetingTestCase):
         with_dtd_file.close()
         annex.file = NamedBlobFile(with_dtd.getvalue(), filename=u'template_annex.ods')
         self.assertRaises(PloneMeetingError, check_template_annex, annex)
+
+        # an annex containing a file that would be unzipped outside the unzip folder is refused
+        for wrong_path in ('../evil.txt', 'Pictures/../../evil.txt', '/tmp/evil.txt'):
+            # reopen original, writestr above updated the CRC of its ZipInfo
+            original = zipfile.ZipFile(BytesIO(original_data))
+            with_wrong_path = BytesIO()
+            with_wrong_path_file = zipfile.ZipFile(with_wrong_path, 'w')
+            for filename in original.namelist():
+                with_wrong_path_file.writestr(filename, original.read(filename))
+            with_wrong_path_file.writestr(wrong_path, 'evil')
+            with_wrong_path_file.close()
+            annex.file = NamedBlobFile(with_wrong_path.getvalue(), filename=u'template_annex.ods')
+            self.assertRaises(PloneMeetingError, check_template_annex, annex)
 
         # a too big annex is refused
         annex.file = NamedBlobFile(original_data, filename=u'template_annex.ods')
