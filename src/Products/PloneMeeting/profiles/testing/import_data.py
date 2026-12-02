@@ -95,7 +95,7 @@ itemAnnex = ItemAnnexTypeDescriptor(
     'item-annex', 'Other annex(es)', u'itemAnnex.png')
 
 previewAnnex = ItemAnnexTypeDescriptor(
-    'preview-annex', 'Preview annex', u'itemAnnex.png', show_preview=1, only_pdf=True)
+    'preview-annex', 'Preview annex', u'itemAnnex.png', show_preview=1, accepted_formats=['pdf'])
 
 previewHideDownloadAnnex = ItemAnnexTypeDescriptor(
     'preview-hide-download-annex', 'Preview hide download annex', u'itemAnnex.png', show_preview=2)

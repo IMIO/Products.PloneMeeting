@@ -6,9 +6,11 @@
 #
 
 from AccessControl import Unauthorized
+from appy.pod.actions import EvaluationError
 from collective.contact.plonegroup.utils import get_own_organization
 from collective.documentgenerator.interfaces import IGenerablePODTemplates
 from collective.eeafaceted.dashboard.interfaces import IDashboardGenerablePODTemplates
+from collective.iconifiedcategory.utils import calculate_category_id
 from copy import deepcopy
 from datetime import datetime
 from ftw.labels.interfaces import ILabeling
@@ -24,6 +26,7 @@ from plone import api
 from plone.app.testing import logout
 from plone.dexterity.utils import createContentInContainer
 from plone.locking.interfaces import ILockable
+from plone.namedfile.file import NamedImage
 from plone.testing.z2 import Browser
 from Products import PloneMeeting as products_plonemeeting
 from Products.Archetypes.event import ObjectEditedEvent
@@ -54,6 +57,7 @@ from Products.PloneMeeting.utils import getAvailableMailingLists
 from Products.PloneMeeting.utils import hasHistory
 from Products.PloneMeeting.utils import set_field_from_ajax
 from Products.statusmessages.interfaces import IStatusMessage
+from PyPDF2 import PdfFileReader
 from z3c.form.interfaces import DISPLAY_MODE
 from z3c.form.interfaces import INPUT_MODE
 from zope.component import getAdapter
@@ -1005,6 +1009,129 @@ class testViews(PloneMeetingTestCase):
         self.assertEqual(
             messages[0].message,
             store_podtemplate_as_annex_wrong_annex_type_on_pod_template)
+
+    def test_pm_GenerateTemplateAnnex(self):
+        """When ConfigurablePODTemplate.template_annex_type is defined, the item annex
+           of this type is rendered instead the POD template file, with a context only
+           holding the data of ConfigurablePODTemplate.template_annex_data_expr,
+           the POD template may not be generated when the item has no such annex."""
+        pod_template, annex_type, item = self._setup_template_annex()
+        person1 = self.portal.contacts.get('person1')
+        with open(path.join(path.dirname(__file__), 'dot.gif'), 'rb') as f:
+            person1.signature = NamedImage(f.read(), filename=u'dot.gif')
+        self.changeUser('pmCreator1')
+        view = item.restrictedTraverse('@@document-generation')
+        # no annex to use as template
+        self.assertFalse(pod_template.can_be_generated(item))
+        self.assertRaises(Unauthorized, view, pod_template.UID(), 'ods')
+        annex = self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex.ods')
+        self._clean_categorized_elements_cache()
+        self.assertTrue(pod_template.can_be_generated(item))
+        generated = zipfile.ZipFile(io.BytesIO(view(pod_template.UID(), 'ods')))
+        content = generated.read('content.xml')
+        for value in ('Item title', 'Charleroi'):
+            self.assertIn('<text:p>{0}</text:p>'.format(value), content)
+        # "do cell from+ document(content=signature_1, wrapInPara=False)" inserted
+        # the signature in its cell, signature_2 is None so its cell is empty
+        self.assertEqual(content.count('<draw:frame'), 1)
+        self.assertEqual(
+            len([name for name in generated.namelist() if name.startswith('Pictures/')]), 1)
+
+        # the annex may only use the data, the same file used
+        # as a normal POD template is able to change the item
+        self.deleteAsManager(annex.UID())
+        self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex_hostile.ods')
+        self._clean_categorized_elements_cache()
+        with self.assertRaises(EvaluationError) as cm:
+            view(pod_template.UID(), 'ods')
+        self.assertIn("name 'self' is not defined", str(cm.exception))
+        self.assertEqual(item.Title(), 'Item title')
+        self.changeUser('admin')
+        normal_pod_template = self.create(
+            'ConfigurablePODTemplate',
+            title='Normal template',
+            odt_file=self._annex_file_content(annexFile=u'template_annex_hostile.ods'),
+            pod_formats=['ods'],
+            pod_portal_types=[self.meetingConfig.getItemTypeName()])
+        self.changeUser('pmCreator1')
+        view(normal_pod_template.UID(), 'ods')
+        self.assertEqual(item.Title(), 'Hacked')
+
+    def test_pm_GenerateTemplateAnnexes(self):
+        """When several annexes are used as template, a document is generated
+           from each of them: downloaded as a zip, sent as several attachments,
+           merged in the export PDF and stored in the annexes used as template."""
+        cfg = self.meetingConfig
+        pod_template, annex_type, item = self._setup_template_annex()
+        self.changeUser('pmCreator1')
+        annex1 = self.addAnnex(item, annexTitle=u'Template 1', annexType='item-annex',
+                               annexFile=u'template_annex.ods')
+        annex2 = self.addAnnex(item, annexTitle=u'Template 2', annexType='item-annex',
+                               annexFile=u'template_annex.ods')
+        self._clean_categorized_elements_cache()
+        view = item.restrictedTraverse('@@document-generation')
+
+        # download, a zip of the generated documents, named like the annexes files
+        generated = zipfile.ZipFile(io.BytesIO(view(pod_template.UID(), 'ods')))
+        self.assertEqual(self.request.RESPONSE.getHeader('content-type'), 'application/zip')
+        self.assertEqual(generated.namelist(), ['template_annex.ods', 'template_annex (2).ods'])
+        for name in generated.namelist():
+            content = zipfile.ZipFile(io.BytesIO(generated.read(name))).read('content.xml')
+            self.assertIn('<text:p>Item title</text:p>', content)
+
+        # sent to a mailing list, every document is attached
+        pod_template.mailing_lists = "list1;python:True;user1@test.be"
+        self.request.set('template_uid', pod_template.UID())
+        self.request.set('mailinglist_name', 'list1')
+        view(pod_template.UID(), 'ods')
+        self.assertEqual(
+            IStatusMessage(self.request).show()[-1].message,
+            translate('pt_mailing_sent',
+                      domain='PloneMeeting',
+                      mapping={'recipients': "user1@test.be"},
+                      context=self.request))
+        self.request.set('mailinglist_name', '')
+
+        # export PDF, the generated documents are merged
+        pod_template.pod_formats = ['ods', 'pdf']
+        self.assertEqual(len(view.get_generated_documents(pod_template.UID(), 'pdf')), 2)
+        self._enable_action('export_pdf')
+        form = item.restrictedTraverse('@@item-export-pdf-form')
+        self.request['form.widgets.elements'] = [pod_template.UID() + '__pdf']
+        form.update()
+        res = form.handleApply(form, None)
+        res.seek(0)
+        self.assertTrue("Pages\n/Count 2" in res.read())
+
+        # stored as annex, the annexes used as template are replaced by the generated
+        # documents and use the store_as_annex annex type, here a decision annex type,
+        # even when they are no more editable (item decided), the security is managed
+        # by the POD template (its condition and may_store_as_annex), not by the annexes permissions
+        decision_annex_type = cfg.annexes_types.item_decision_annexes.get(self.annexFileTypeDecision)
+        pod_template.store_as_annex = decision_annex_type.UID()
+        self.changeUser('pmManager')
+        meeting = self.create('Meeting')
+        item.setDecision(self.decisionText)
+        self.presentItem(item)
+        self.decideMeeting(meeting)
+        self.do(item, 'accept')
+        self.assertFalse(self.hasPermission(ModifyPortalContent, annex1))
+        self.assertFalse(self.hasPermission(ModifyPortalContent, annex2))
+        self.request.set('store_as_annex', '1')
+        self.request.set('HTTP_REFERER', item.absolute_url())
+        view = item.restrictedTraverse('@@document-generation')
+        view(pod_template.UID(), 'ods')
+        self.assertEqual(get_annexes(item, portal_types=['annexDecision']), [annex1, annex2])
+        for annex in (annex1, annex2):
+            self.assertEqual(annex.content_category, calculate_category_id(decision_annex_type))
+            self.assertEqual(annex.used_pod_template_id, pod_template.getId())
+            self.assertEqual(annex.Title(), pod_template.Title())
+            self.assertIsNone(annex.scan_id)
+            content = zipfile.ZipFile(io.BytesIO(annex.file.data)).read('content.xml')
+            self.assertIn('<text:p>Item title</text:p>', content)
+        # no more annex to use as template
+        self._clean_categorized_elements_cache()
+        self.assertFalse(pod_template.can_be_generated(item))
 
     def test_pm_ItemMoreInfos(self):
         '''Test the @@item-more-infos view, especially getItemsListVisibleFields
@@ -2324,9 +2451,16 @@ class testViews(PloneMeetingTestCase):
         self.assertTrue('proposing_group' in form.fields)
         self.assertFalse('must have the same proposing group' in form.description)
         self.request['form.widgets.proposing_group'] = [self.vendors_uid]
+        item1_modified = item1.modified()
+        item2_modified = item2.modified()
         form.handleApply(form, None)
         self.assertEqual(item1.getProposingGroup(), self.vendors_uid)
         self.assertEqual(item2.getProposingGroup(), self.vendors_uid)
+        # items are not considered modified
+        self.assertEqual(item1.modified(), item1_modified)
+        self.assertEqual(item2.modified(), item2_modified)
+        self.assertTrue(self.catalog.unrestrictedSearchResults(
+            UID=item1.UID(), modified=item1_modified))
         # local roles updated
         self.assertTrue(self.vendors_creators in item1.__ac_local_roles__)
         self.assertFalse(self.developers_creators in item1.__ac_local_roles__)
@@ -2395,7 +2529,9 @@ class testViews(PloneMeetingTestCase):
             sorted([term.value for term in form.widgets['proposing_group'].terms.terms._terms]),
             sorted([dev_ven, ven_dev]))
         self.request['form.widgets.proposing_group'] = [ven_dev]
+        item4_modified = item4.modified()
         form.handleApply(form, None)
+        self.assertEqual(item4.modified(), item4_modified)
         self.assertEqual(item4.getProposingGroupWithGroupInCharge(), ven_dev)
         self.assertEqual(item4.getProposingGroup(), self.vendors_uid)
         self.assertEqual(item4.getGroupsInCharge(), [self.developers_uid])
@@ -2632,36 +2768,89 @@ class testViews(PloneMeetingTestCase):
         form.handleApply(form, None)
         self.assertEqual(get_annexes(item), [])
 
-    def test_pm_DownloadAnnexesBatchActionForm(self):
-        """Batch action to download annexes of a given annex_type for selected elements."""
+    def test_pm_ExportPDFBatchActionForm(self):
+        """Batch action to export selected PDF annexes of selected items
+           as a single PDF, annexes are selected in the list of annexes
+           of selected items (annexes and decision annexes)."""
         self.changeUser('pmCreator1')
-        item1 = self.create('MeetingItem')
-        # only PDF annexes will be considered, we have 2 PDF of 1 page each
-        annex = self.addAnnex(item1, annexFile=self.annexFilePDF)
-        self.addAnnex(item1)
+        item1 = self.create('MeetingItem', title='Item 1')
+        # only PDF annexes may be selected, we have 2 PDF of 1 page each
+        annex1 = self.addAnnex(item1, annexFile=self.annexFilePDF)
+        txt_annex = self.addAnnex(item1)
         self.addAnnex(item1, annexType='overhead-analysis')
-        item2 = self.create('MeetingItem')
-        self.addAnnex(item2, annexFile=self.annexFilePDF)
+        item2 = self.create('MeetingItem', title='Item 2')
+        annex2 = self.addAnnex(item2, annexFile=self.annexFilePDF)
         self.addAnnex(item2, annexType='overhead-analysis')
         self.request.form['form.widgets.uids'] = ','.join([item1.UID(), item2.UID()])
         searches_items = self.getMeetingFolder().searches_items
         # not available as not MeetingManager
-        form = searches_items.unrestrictedTraverse('@@concatenate-annexes-batch-action')
+        form = searches_items.unrestrictedTraverse('@@export-pdf-batch-action')
         self.assertRaises(Unauthorized, form)
         # as MeetingManager
         self.changeUser('pmManager')
         searches_items = self.getMeetingFolder().searches_items
-        form = searches_items.unrestrictedTraverse('@@concatenate-annexes-batch-action')
-        self.request['form.widgets.annex_types'] = [
-            item1.categorized_elements[annex.UID()]['category_uid']]
-        self.assertFalse(self.request.get('pdf_file_content'))
+
+        def _num_pages(annex_uids=None, two_sided=False):
+            self.request['form.widgets.two_sided'] = two_sided and 'true' or 'false'
+            form = searches_items.unrestrictedTraverse('@@export-pdf-batch-action')
+            form.update()
+            self.assertTrue(form.do_apply)
+            # by default every selectable annexes are selected
+            selectable_uids = [term.token for term in form.widgets['annexes'].terms
+                               if not getattr(term, 'disabled', False)]
+            self.assertEqual(form.fields['annexes'].field.default, selectable_uids)
+            self.request['form.widgets.annexes'] = \
+                annex_uids if annex_uids is not None else selectable_uids
+            form.handleApply(form, None)
+            pdf = self.request.get('pdf_file_content').getvalue()
+            self.request.set('pdf_file_content', None)
+            # a single selected annex is returned as is, not rewritten
+            return PdfFileReader(io.BytesIO(pdf), strict=False).getNumPages()
+
+        form = searches_items.unrestrictedTraverse('@@export-pdf-batch-action')
         self.assertTrue(form())
-        form.handleApply(form, None)
-        self.assertTrue('Pages\n/Count 2' in self.request.get('pdf_file_content').getvalue())
+        # every annexes are listed, non PDF annexes are disabled
+        self.assertEqual(len(form.widgets['annexes'].terms), 5)
+        self.assertEqual(form.annexes, [annex1, annex2])
+        self.assertTrue(form.widgets['annexes'].sortable)
+        self.assertEqual(_num_pages(), 2)
+        self.assertEqual(_num_pages(annex_uids=[annex2.UID()]), 1)
         # when using two_sided, a blank page is inserted
-        self.request['form.widgets.two_sided'] = 'true'
-        form.handleApply(form, None)
-        self.assertTrue('Pages\n/Count 3' in self.request.get('pdf_file_content').getvalue())
+        self.assertEqual(_num_pages(two_sided=True), 3)
+        # annexes are exported in the selected order
+        form = searches_items.unrestrictedTraverse('@@export-pdf-batch-action')
+        form.update()
+        self.assertEqual(form._selected_annexes([annex2.UID(), annex1.UID()]),
+                         [annex2, annex1])
+        # a disabled annex may not be exported, even by forging the form
+        self.request['form.widgets.annexes'] = [txt_annex.UID()]
+        self.assertRaises(Unauthorized, form.handleApply, form, None)
+        self.assertIsNone(self.request.get('pdf_file_content'))
+
+        # decision annexes are also listed
+        decision_annex = self.addAnnex(
+            item2, relatedTo='item_decision', annexFile=self.annexFilePDF)
+        form = searches_items.unrestrictedTraverse('@@export-pdf-batch-action')
+        form.update()
+        self.assertEqual(form.annexes, [annex1, annex2, decision_annex])
+        self.assertEqual(_num_pages(), 3)
+        # listed annexes are coherent with the faceted "annex types" filter
+        overhead_uid = item1.categorized_elements[
+            get_annexes(item1)[-1].UID()]['category_uid']
+        financial_uid = item1.categorized_elements[annex1.UID()]['category_uid']
+        self.request.form['form.widgets.referer'] = '{0}#c33={1}'.format(
+            searches_items.absolute_url(), financial_uid)
+        form = searches_items.unrestrictedTraverse('@@export-pdf-batch-action')
+        form.update()
+        self.assertEqual(form.annexes, [annex1, annex2])
+        self.request.form['form.widgets.referer'] = '{0}#c33={1}'.format(
+            searches_items.absolute_url(), overhead_uid)
+        form = searches_items.unrestrictedTraverse('@@export-pdf-batch-action')
+        form.update()
+        # only non PDF annexes, nothing to export
+        self.assertEqual(len(form.widgets['annexes'].terms), 2)
+        self.assertEqual(form.annexes, [])
+        self.assertFalse(form.do_apply)
 
     def test_pm_ftw_labels_viewlet_available(self):
         """Only available on items if enabled in MeetingConfig."""

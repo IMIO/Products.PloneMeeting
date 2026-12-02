@@ -18,11 +18,13 @@ from collective.documentviewer.async import queueJob
 from collective.documentviewer.settings import GlobalSettings
 from collective.iconifiedcategory.behaviors.iconifiedcategorization import IconifiedCategorization
 from collective.iconifiedcategory.interfaces import IIconifiedPreview
+from collective.iconifiedcategory.utils import accepted_formats_label
 from collective.iconifiedcategory.utils import calculate_category_id
 from collective.iconifiedcategory.utils import get_categories
 from collective.iconifiedcategory.utils import get_categorized_elements
 from collective.iconifiedcategory.utils import get_category_object
 from collective.iconifiedcategory.utils import get_config_root
+from collective.iconifiedcategory.utils import is_accepted_format
 from collective.iconifiedcategory.utils import update_all_categorized_elements
 from datetime import datetime
 from DateTime import DateTime
@@ -1244,15 +1246,18 @@ class ToolPloneMeeting(UniqueObject, OrderedBaseFolder, BrowserDefaultMixin):
                                 plone_utils.addPortalMessage(msg, 'info')
                                 unrestrictedRemoveGivenObject(newAnnex)
                                 continue
-                            elif new_annex_category.only_pdf and \
-                                    newAnnex.file.contentType != 'application/pdf':
-                                msg = translate('annex_not_kept_because_only_pdf_annex_type_warning',
-                                                mapping={'annexTitle': safe_unicode(newAnnex.Title())},
-                                                domain='PloneMeeting',
-                                                context=self.REQUEST)
-                                plone_utils.addPortalMessage(msg, 'warning')
-                                unrestrictedRemoveGivenObject(newAnnex)
-                                continue
+                    # the annex type must accept the file format, the annex type may have changed
+                    # (other MeetingConfig) or its accepted_formats may have changed since annex creation
+                    annex_category = get_category_object(newAnnex, newAnnex.content_category)
+                    if not is_accepted_format(annex_category, newAnnex.file.contentType):
+                        msg = translate('annex_not_kept_because_format_not_accepted_warning',
+                                        mapping={'annexTitle': safe_unicode(newAnnex.Title()),
+                                                 'formats': accepted_formats_label(annex_category, long_format=True)},
+                                        domain='PloneMeeting',
+                                        context=self.REQUEST)
+                        plone_utils.addPortalMessage(msg, 'warning')
+                        unrestrictedRemoveGivenObject(newAnnex)
+                        continue
 
                     # if not newPortalType, annex with a scan_id is deleted
                     # if annex portal_type not defined in transfertAnnexWithScanIdTypes
@@ -1286,8 +1291,7 @@ class ToolPloneMeeting(UniqueObject, OrderedBaseFolder, BrowserDefaultMixin):
 
                     # initialize to_print correctly regarding configuration
                     if not destCfg.getKeepOriginalToPrintOfClonedItems():
-                        newAnnex.to_print = \
-                            get_category_object(newAnnex, newAnnex.content_category).to_print
+                        newAnnex.to_print = annex_category.to_print
 
             # Change the proposing group if the item owner does not belong to
             # the defined proposing group, except if p_keepProposingGroup is True

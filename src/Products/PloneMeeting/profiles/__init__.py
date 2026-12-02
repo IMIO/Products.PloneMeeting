@@ -129,7 +129,7 @@ class AnnexTypeDescriptor(Descriptor):
                  show_preview=0,
                  description=u'',
                  after_scan_change_annex_type_to=None,
-                 only_pdf=False):
+                 accepted_formats=()):
         self.id = id
         self.title = title
         self.icon = icon
@@ -146,7 +146,7 @@ class AnnexTypeDescriptor(Descriptor):
         self.enabled = enabled
         self.description = description
         self.after_scan_change_annex_type_to = after_scan_change_annex_type_to
-        self.only_pdf = only_pdf
+        self.accepted_formats = list(accepted_formats)
 
 
 class ItemAnnexTypeDescriptor(AnnexTypeDescriptor):
@@ -168,7 +168,7 @@ class ItemAnnexTypeDescriptor(AnnexTypeDescriptor):
                  description=u'',
                  after_scan_change_annex_type_to=None,
                  only_for_meeting_managers=False,
-                 only_pdf=False):
+                 accepted_formats=()):
         super(ItemAnnexTypeDescriptor, self).__init__(
             id=id,
             title=title,
@@ -184,7 +184,7 @@ class ItemAnnexTypeDescriptor(AnnexTypeDescriptor):
             show_preview=show_preview,
             description=description,
             after_scan_change_annex_type_to=after_scan_change_annex_type_to,
-            only_pdf=only_pdf)
+            accepted_formats=accepted_formats)
         self.other_mc_correspondences = other_mc_correspondences
         self.only_for_meeting_managers = only_for_meeting_managers
 
@@ -204,7 +204,7 @@ class AnnexSubTypeDescriptor(Descriptor):
                  description=u'',
                  after_scan_change_annex_type_to=None,
                  only_for_meeting_managers=False,
-                 only_pdf=False):
+                 accepted_formats=()):
         self.id = id
         self.title = title
         self.predefined_title = predefined_title
@@ -214,7 +214,7 @@ class AnnexSubTypeDescriptor(Descriptor):
         self.signed = signed
         self.enabled = enabled
         self.after_scan_change_annex_type_to = after_scan_change_annex_type_to
-        self.only_pdf = only_pdf
+        self.accepted_formats = list(accepted_formats)
         self.show_preview = show_preview
         self.description = description
         self.only_for_meeting_managers = only_for_meeting_managers
@@ -236,7 +236,7 @@ class ItemAnnexSubTypeDescriptor(AnnexSubTypeDescriptor):
                  description=u'',
                  after_scan_change_annex_type_to=None,
                  only_for_meeting_managers=False,
-                 only_pdf=False):
+                 accepted_formats=()):
         super(ItemAnnexSubTypeDescriptor, self).__init__(
             id=id,
             title=title,
@@ -249,7 +249,7 @@ class ItemAnnexSubTypeDescriptor(AnnexSubTypeDescriptor):
             show_preview=show_preview,
             description=description,
             after_scan_change_annex_type_to=after_scan_change_annex_type_to,
-            only_pdf=only_pdf)
+            accepted_formats=accepted_formats)
         self.other_mc_correspondences = other_mc_correspondences
         self.only_for_meeting_managers = only_for_meeting_managers
 

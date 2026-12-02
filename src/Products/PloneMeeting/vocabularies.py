@@ -28,10 +28,12 @@ from collective.eeafaceted.collectionwidget.vocabulary import CachedCollectionVo
 from collective.eeafaceted.dashboard.vocabulary import DashboardCollectionsVocabulary
 from collective.iconifiedcategory.content.category import Category
 from collective.iconifiedcategory.content.subcategory import Subcategory
+from collective.iconifiedcategory.utils import accepted_formats_label
 from collective.iconifiedcategory.utils import get_category_icon_url
 from collective.iconifiedcategory.utils import get_category_object
 from collective.iconifiedcategory.utils import get_config_root
 from collective.iconifiedcategory.utils import get_group
+from collective.iconifiedcategory.utils import is_accepted_format
 from collective.iconifiedcategory.vocabularies import CategoryTitleVocabulary
 from collective.iconifiedcategory.vocabularies import CategoryVocabulary
 from DateTime import DateTime
@@ -3061,14 +3063,16 @@ class ItemDuplicationContainedAnnexesVocabulary(ContainedAnnexesVocabulary):
                 term.title += translate(' [reserved MeetingManagers]',
                                         domain='PloneMeeting',
                                         context=context.REQUEST)
-            # annexType ask a PDF but the file is not a PDF
-            # could happen if configuration changed after creation of annex
-            elif get_category_object(annex_obj, annex_obj.content_category).only_pdf and \
-                    annex_obj.file.contentType != 'application/pdf':
-                term.disabled = True
-                term.title += translate(' [PDF required]',
-                                        domain='imio.annex',
-                                        context=context.REQUEST)
+            else:
+                # - annexType must accept the file format, could happen
+                #   if configuration changed after creation of annex
+                annex_type = get_category_object(annex_obj, annex_obj.content_category)
+                if not is_accepted_format(annex_type, annex_obj.file.contentType):
+                    term.disabled = True
+                    term.title += translate(' [${formats} required]',
+                                            mapping={'formats': accepted_formats_label(annex_type)},
+                                            domain='PloneMeeting',
+                                            context=context.REQUEST)
 
 
 ItemDuplicationContainedAnnexesVocabularyFactory = ItemDuplicationContainedAnnexesVocabulary()
@@ -3124,6 +3128,19 @@ class DownloadAnnexesVocabulary(ContainedAnnexesVocabulary):
 
 
 DownloadAnnexesVocabularyFactory = DownloadAnnexesVocabulary()
+
+
+class ExportPDFAnnexesVocabulary(ExportPDFElementsVocabulary):
+    """Annexes that may be exported by the export-pdf-batch-action,
+       every non PDF annex is disabled, annexes may be filtered on annex types
+       (category or subcategory uids)."""
+
+    def _prepare_annex_infos(self, context, annex_infos, annex_type_uids=None, **kwargs):
+        """Keep annexes using one of p_annex_type_uids."""
+        return _filter_annex_types(annex_infos, annex_type_uids)
+
+
+ExportPDFAnnexesVocabularyFactory = ExportPDFAnnexesVocabulary()
 
 
 class GenerablePODTemplatesVocabulary(object):

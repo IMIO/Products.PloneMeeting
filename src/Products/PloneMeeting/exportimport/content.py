@@ -589,7 +589,7 @@ class ToolInitializer:
             show_preview=at.show_preview,
             description=at.description,
             after_scan_change_annex_type_to=at.after_scan_change_annex_type_to,
-            only_pdf=at.only_pdf,
+            accepted_formats=at.accepted_formats,
         )
         # store an empty set in other_mc_correspondences for validation
         # then store intermediate value that will be reworked at the end
@@ -616,13 +616,14 @@ class ToolInitializer:
                 show_preview=subType.show_preview,
                 after_scan_change_annex_type_to=subType.after_scan_change_annex_type_to,
                 description=subType.description,
+                accepted_formats=subType.accepted_formats,
             )
             if sub_portal_type == 'ItemAnnexContentSubcategory':
                 annexSubType.other_mc_correspondences = set()
             validate_fields(annexSubType, raise_on_errors=True)
             if sub_portal_type == 'ItemAnnexContentSubcategory':
                 annexSubType.other_mc_correspondences = subType.other_mc_correspondences
-                annexType.only_for_meeting_managers = at.only_for_meeting_managers
+                annexSubType.only_for_meeting_managers = subType.only_for_meeting_managers
 
         return annexType
 
