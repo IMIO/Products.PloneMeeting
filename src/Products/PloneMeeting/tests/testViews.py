@@ -57,6 +57,7 @@ from Products.PloneMeeting.utils import getAvailableMailingLists
 from Products.PloneMeeting.utils import hasHistory
 from Products.PloneMeeting.utils import set_field_from_ajax
 from Products.statusmessages.interfaces import IStatusMessage
+from PyPDF2 import PdfFileReader
 from z3c.form.interfaces import DISPLAY_MODE
 from z3c.form.interfaces import INPUT_MODE
 from zope.component import getAdapter
@@ -67,7 +68,6 @@ from zope.i18n import translate
 
 import io
 import magic
-import re
 import transaction
 import zipfile
 
@@ -2804,7 +2804,8 @@ class testViews(PloneMeetingTestCase):
             form.handleApply(form, None)
             pdf = self.request.get('pdf_file_content').getvalue()
             self.request.set('pdf_file_content', None)
-            return int(re.search(r'Pages\n/Count (\d+)', pdf).group(1))
+            # a single selected annex is returned as is, not rewritten
+            return PdfFileReader(io.BytesIO(pdf), strict=False).getNumPages()
 
         form = searches_items.unrestrictedTraverse('@@export-pdf-batch-action')
         self.assertTrue(form())
