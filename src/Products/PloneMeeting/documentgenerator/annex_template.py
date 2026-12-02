@@ -59,6 +59,9 @@ WRONG_DATA_VALUE = u'Value of key "{0}" returned by the "template_annex_data_exp
 WRONG_ANNEX_SIZE = u'Annex "{0}" is too big to be used as template!'
 WRONG_ANNEX_DTD = u'Annex "{0}" can not be used as template, file "{1}" contains a DTD!'
 WRONG_ANNEX_PATH = u'Annex "{0}" can not be used as template, file "{1}" has an absolute path or a ".." component!'
+# "<!DOCTYPE" in the encodings expat (used by appy to parse the annex) reads: UTF-8 and UTF-16,
+# the other encodings it reads (latin-1, cp1252, ...) encode it like UTF-8, it refuses the others
+DTD_MARKERS = tuple(u'<!DOCTYPE'.encode(encoding) for encoding in ('utf-8', 'utf-16-le', 'utf-16-be'))
 WRONG_DOCUMENT_ARG = u'"{0}" may not be used with "document" in a template annex!'
 WRONG_DOCUMENT_CONTENT = u'"document" may only insert an image of the data in a template annex, got a "{0}"!'
 
@@ -83,6 +86,11 @@ def get_template_annexes(context, pod_template):
             if annex_type_uid in (infos['category_uid'], infos['subcategory_uid'])]
 
 
+def _has_dtd(xml):
+    """Does p_xml contain a DTD, whatever its encoding (see DTD_MARKERS)?"""
+    return any(marker in xml for marker in DTD_MARKERS)
+
+
 def check_template_annex(annex):
     """Raise if the ODF (odt/ods) file of p_annex is too big, contains a file
        with an absolute path or a ".." component (appy unzips it without checking
@@ -94,7 +102,7 @@ def check_template_annex(annex):
     for filename in odf_file.namelist():
         if filename.startswith('/') or '..' in filename.split('/'):
             raise PloneMeetingError(WRONG_ANNEX_PATH.format(annex.getId(), filename))
-        if filename.endswith('.xml') and b'<!DOCTYPE' in odf_file.read(filename):
+        if filename.endswith('.xml') and _has_dtd(odf_file.read(filename)):
             raise PloneMeetingError(WRONG_ANNEX_DTD.format(annex.getId(), filename))
 
 

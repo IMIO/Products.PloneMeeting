@@ -32,6 +32,19 @@ class testAnnexTemplate(PloneMeetingTestCase):
         with open(os.path.join(os.path.dirname(__file__), 'dot.gif'), 'rb') as f:
             return NamedImage(f.read(), filename=u'dot.gif')
 
+    def _odf_with(self, odf_data, files):
+        """Return p_odf_data with p_files (filename: data) replaced or added."""
+        files = dict(files)
+        original = zipfile.ZipFile(BytesIO(odf_data))
+        result = BytesIO()
+        result_file = zipfile.ZipFile(result, 'w')
+        for filename in original.namelist():
+            result_file.writestr(filename, files.pop(filename, None) or original.read(filename))
+        for filename, data in files.items():
+            result_file.writestr(filename, data)
+        result_file.close()
+        return result.getvalue()
+
     def test_pm_get_template_annexes(self):
         """The template annexes are the annexes of the template_annex_type (category or
            subcategory) the current user may see that may be generated in every format of
@@ -190,31 +203,21 @@ class testAnnexTemplate(PloneMeetingTestCase):
         annex = self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex.ods')
         self.assertIsNone(check_template_annex(annex))
 
-        # an annex containing a DTD is refused
+        # an annex containing a DTD is refused, whatever the encoding read by expat (used by appy)
         original_data = annex.file.data
-        original = zipfile.ZipFile(BytesIO(original_data))
-        content = original.read('content.xml').replace(
-            '?>', '?><!DOCTYPE office:document-content [<!ENTITY a "a">]>', 1)
-        with_dtd = BytesIO()
-        with_dtd_file = zipfile.ZipFile(with_dtd, 'w')
-        for info in original.infolist():
-            with_dtd_file.writestr(
-                info, content if info.filename == 'content.xml' else original.read(info.filename))
-        with_dtd_file.close()
-        annex.file = NamedBlobFile(with_dtd.getvalue(), filename=u'template_annex.ods')
-        self.assertRaises(PloneMeetingError, check_template_annex, annex)
+        content = zipfile.ZipFile(BytesIO(original_data)).read('content.xml').decode('utf-8').replace(
+            u'?>', u'?><!DOCTYPE office:document-content [<!ENTITY a "a">]>', 1)
+        for encoding in ('utf-8', 'utf-16', 'utf-16-be'):
+            encoded_content = content.replace(
+                u'encoding="UTF-8"', u'encoding="{0}"'.format(encoding.upper()), 1).encode(encoding)
+            annex.file = NamedBlobFile(
+                self._odf_with(original_data, {'content.xml': encoded_content}), filename=u'template_annex.ods')
+            self.assertRaises(PloneMeetingError, check_template_annex, annex)
 
         # an annex containing a file that would be unzipped outside the unzip folder is refused
         for wrong_path in ('../evil.txt', 'Pictures/../../evil.txt', '/tmp/evil.txt'):
-            # reopen original, writestr above updated the CRC of its ZipInfo
-            original = zipfile.ZipFile(BytesIO(original_data))
-            with_wrong_path = BytesIO()
-            with_wrong_path_file = zipfile.ZipFile(with_wrong_path, 'w')
-            for filename in original.namelist():
-                with_wrong_path_file.writestr(filename, original.read(filename))
-            with_wrong_path_file.writestr(wrong_path, 'evil')
-            with_wrong_path_file.close()
-            annex.file = NamedBlobFile(with_wrong_path.getvalue(), filename=u'template_annex.ods')
+            annex.file = NamedBlobFile(
+                self._odf_with(original_data, {wrong_path: 'evil'}), filename=u'template_annex.ods')
             self.assertRaises(PloneMeetingError, check_template_annex, annex)
 
         # a too big annex is refused
