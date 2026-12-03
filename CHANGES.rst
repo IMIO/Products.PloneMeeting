@@ -161,6 +161,11 @@ Changelog
   This action asks for a confirmation (`are_you_sure`), in the `@@parapheo`
   Files column and in the annex actions panel, see `plonemeeting.js`.
   [gbastien]
+- In the `esign-acroform-errors` viewlet, a file in error links to the annexes tab
+  (`@@categorized-annexes`) of its item or meeting instead of the annex view,
+  with an anchor (`imio.annex` `utils.get_annex_anchor`) that highlights the annex,
+  see `PMAcroformErrorsViewlet.file_url`.
+  [gbastien]
 
 
 4.2.29rc19 (2026-11-26)
@@ -217,6 +222,21 @@ Changelog
 - Override `imio.esign.signers` vocabulary (`esign.vocabularies.PMSignersVocabulary`)
   used to define the signers order in the `imio.esign` settings,
   it lists every active `held_position` having the `signer` usage.
+  [gbastien]
+- Registered the `imio.esign` `esign-acroform-errors` viewlet on items and meetings
+  to display the signature and seal tags errors of their annexes in a draft esign session
+  (`esign.viewlets.PMAcroformErrorsViewlet`, only displayed to users able to see the
+  `esign-item-session-info` viewlet).
+  When a session can not be sent because of these errors, files are located by the
+  reference and meeting date of their item or by the date of their meeting
+  (`PMExternalSessionCreateView.get_container_title`).
+  [gbastien]
+- Removed the `used_pod_template_id` field from the `annex` and `annexDecision` types
+  (upgrade step to 4218.1),
+  an annex generated from a POD template (stored as annex) stores the POD template UID
+  in the `conv_from_uid` attribute (like `collective.documentgenerator` `convert_and_save_file` does)
+  so `imio.esign` does not check the acroform tags of generated annexes.
+  Use `utils.is_generated_annex` that still manages `used_pod_template_id` of existing annexes.
   [gbastien]
 - Prevent deleting an annex that is in an esign session that is `to_sign`,
   this avoids de-synchronization between local and distant session files.
@@ -303,6 +323,8 @@ Changelog
   `proposingGroup` (or `proposingGroupWithGroupInCharge` when used) of
   selected items, only available to real `Managers` on items dashboards.
   Selected items must have the same `proposingGroup`.
+  Updated items are not considered modified (modification date is kept),
+  added parameter `notify_modified=True` to `MeetingItem._update_after_edit`.
   [gbastien]
 - Adapted `Migrator.updateHolidays` to be able to pass arbitrary new holiday
   values so it can be called directly from the `add_holidays.py` script.

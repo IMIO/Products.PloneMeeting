@@ -76,6 +76,7 @@ from Products.PloneMeeting.utils import get_next_meeting
 from Products.PloneMeeting.utils import getAdvicePortalTypeIds
 from Products.PloneMeeting.utils import getAvailableMailingLists
 from Products.PloneMeeting.utils import is_editing
+from Products.PloneMeeting.utils import is_generated_annex
 from Products.PloneMeeting.utils import isPowerObserverForCfg
 from Products.PloneMeeting.utils import normalize_id
 from Products.PloneMeeting.utils import sendMail
@@ -1391,8 +1392,7 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
             # manage when store_generated_document=='1', can not store if already stored
             # or when store_generated_document=='2', overwrite if exist
             for annex in get_annexes(self.context):
-                if not using_template_annexes and \
-                   getattr(annex, 'used_pod_template_id', None) == pod_template.getId():
+                if not using_template_annexes and is_generated_annex(annex, pod_template):
                     if store_generated_document == '1':
                         msg_code = 'store_podtemplate_as_annex_can_not_store_several_times'
                         if return_portal_msg_code:
@@ -1539,7 +1539,9 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
             'to_approve': annex_type_group.approved_activated and annex_type.to_approve or False,
             'approved': annex_type_group.approved_activated and annex_type.approved or False,
             'publishable': annex_type_group.publishable_activated and annex_type.publishable or False,
-            'used_pod_template_id': pod_template.getId(),
+            # the stored annex is generated from pod_template, see utils.is_generated_annex,
+            # set when the annex is created so imio.esign does not check its acroform tags
+            'conv_from_uid': pod_template.UID(),
             # if we find an annex_scan_id in the REQUEST, we use it on the created annex,
             # an annex used as template can not print it as it only uses given data
             'scan_id': annex is None and self.request.get(ITEM_SCAN_ID_NAME, None) or None,

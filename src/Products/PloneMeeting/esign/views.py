@@ -10,6 +10,7 @@ from imio.esign.utils import get_session_info
 from imio.helpers.cache import get_current_user_id
 from imio.prettylink.interfaces import IPrettyLink
 from plone import api
+from Products.CMFPlone.utils import safe_unicode
 from Products.PloneMeeting.config import ESIGNWATCHERS_GROUP_SUFFIX
 from Products.PloneMeeting.config import MEETINGMANAGERS_GROUP_SUFFIX
 from Products.PloneMeeting.esign.utils import esign_access_groups
@@ -171,6 +172,21 @@ class PMExternalSessionCreateView(ExternalSessionCreateView):
     def may_create_external_sessions(self):
         """Check if the user may create external sessions, see may_manage_session."""
         return may_manage_session(self.request.get("session_id"))
+
+    def get_container_title(self, container):
+        """Title of the item or meeting holding a file in error, displayed when the session
+           can not be sent because of wrong signature or seal tags, so the file can be located.
+           For an item: reference (when displayed on the item) and meeting date,
+           for a meeting: its date."""
+        tag_name = container.getTagName()
+        if tag_name == 'MeetingItem':
+            return safe_unicode(container.Title(
+                withItemReference=container.adapted().show_item_reference(),
+                withMeetingDate=True))
+        elif tag_name == 'Meeting':
+            tool = api.portal.get_tool('portal_plonemeeting')
+            return tool.format_date(container.date, with_hour=True, prefixed=True, short=False)
+        return super(PMExternalSessionCreateView, self).get_container_title(container)
 
 
 class PMRecreateSessionView(RecreateSessionView):
