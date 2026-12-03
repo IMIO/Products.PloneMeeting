@@ -163,6 +163,7 @@ Changelog
   [gbastien]
 - In the `esign-acroform-errors` viewlet, a file in error links to the annexes tab
   (`@@categorized-annexes`) of its item or meeting instead of the annex view,
+  with an anchor (`imio.annex` `utils.get_annex_anchor`) that highlights the annex,
   see `PMAcroformErrorsViewlet.file_url`.
   [gbastien]
 

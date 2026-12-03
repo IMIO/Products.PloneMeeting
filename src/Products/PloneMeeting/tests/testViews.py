@@ -5487,11 +5487,13 @@ class testViews(PloneMeetingTestCase):
         self.assertTrue(available(meeting_annex))
         self.assertEqual(
             PMAcroformErrorsViewlet(item, self.request, None, None).errors.keys(), [item_annex.UID()])
-        # the file in error links to the annexes tab of its item/meeting
+        # the file in error links to the annex in the annexes tab of its item/meeting,
+        # the anchor is the id of the annex link in the annexes table (imio.annex PrettyLinkColumn)
         for context, annex in ((item, item_annex), (item_annex, item_annex),
                                (meeting, meeting_annex), (meeting_annex, meeting_annex)):
             self.assertIn(
-                u'<a href="{0}/@@categorized-annexes">'.format(annex.aq_parent.absolute_url()),
+                u'<a href="{0}/@@categorized-annexes#annex-{1}">'.format(
+                    annex.aq_parent.absolute_url(), annex.UID()),
                 PMAcroformErrorsViewlet(context, self.request, None, None).render())
         # proposingGroup members see the errors of the item, not of the meeting
         self.changeUser('pmCreator1')

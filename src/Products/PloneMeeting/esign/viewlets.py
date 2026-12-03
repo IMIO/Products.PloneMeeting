@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from imio.annex.utils import get_annex_anchor
 from imio.esign.browser.views import AcroformErrorsViewlet
 from imio.esign.browser.views import FacetedSessionInfoViewlet
 from imio.esign.browser.views import ItemSessionInfoViewlet
@@ -66,6 +67,7 @@ class PMAcroformErrorsViewlet(AcroformErrorsViewlet):
     session_info_viewlet_class = PMItemSessionInfoViewlet
 
     def file_url(self, obj):
-        """Link to the annexes tab of the element the annex is stored in,
-           where the annex can be fixed."""
-        return "{0}/@@categorized-annexes".format(obj.aq_inner.aq_parent.absolute_url())
+        """Link to the annex in the annexes tab of the element it is stored in,
+           where the annex can be fixed, the anchor highlights the annex."""
+        return "{0}/@@categorized-annexes#{1}".format(
+            obj.aq_inner.aq_parent.absolute_url(), get_annex_anchor(obj.UID()))
