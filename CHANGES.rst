@@ -91,6 +91,56 @@ Changelog
   it with an annex of each item to esign sessions, `_setup_esign` test helper was
   moved to `tests/helpers.py` so it can be used by `testViews` and `testPerformances`.
   [gbastien]
+- Added fields `ConfigurablePODTemplate.template_annex_type` and
+  `ConfigurablePODTemplate.template_annex_data_expr` to generate a document from
+  an annex of the element instead of the POD template file: the first annex of
+  this type (category or subcategory) the user may see that may be generated in
+  every format of the POD template (an ODT for odt, doc, docx, rtf, an ODS for
+  ods, csv, xls, xlsx, both for pdf), the POD template may not be generated when
+  there is no such annex.  Such a POD template does not need an `odt_file`
+  (unless reusable), the `validate_pod_file` invariant of
+  `collective.documentgenerator` is overridden in `monkey.py`.
+  As this annex is uploaded by users, it is rendered with a context only holding the
+  texts and images returned by `template_annex_data_expr`, expressions are evaluated
+  with `RestrictedPython`, other appy functions (`xhtml`, `pod`, ...) and builtins
+  (`len`, `range`, ...) are not available.  Images (like `person.signature`) are
+  inserted with the appy `document` function, for example in an ODS with
+  `do cell from+ document(content=signature, wrapInPara=False)`, it may only insert
+  an image of the data and may not use `at` nor `convertOptions`,
+  see `documentgenerator.annex_template`.
+  `template_annex_data_expr` receives the usual names (`_base_extra_expr_ctx`),
+  `pod_template` and `item` or `meeting` depending on the element, an empty
+  expression means no data, any other result must be a dict.
+  Requires `collective.documentgenerator` with `DocumentGenerationView.get_document_template`,
+  `DocumentGenerationView.get_evaluator` and managing POD templates without `odt_file` (3.51+).
+  [gbastien]
+- Annex types `only_pdf` replaced by `accepted_formats` (`collective.iconifiedcategory`),
+  a multiselect of the formats (PDF, ODT, ODS) an annex of this type may use, so for
+  example an annex type used by `ConfigurablePODTemplate.template_annex_type` may only
+  hold ODS files.  When duplicating an item or sending it to another `MeetingConfig`,
+  an annex in a format not accepted by its annex type is not kept, the message is now
+  `annex_not_kept_because_format_not_accepted_warning` and ` [${formats} required]`
+  in the duplication form.  `AnnexTypeDescriptor` parameter `only_pdf` is replaced by
+  `accepted_formats`.  Upgrade step to `4217.4` upgrades `collective.iconifiedcategory`.
+  Requires `collective.iconifiedcategory` with `accepted_formats` (0.78+) and
+  `imio.annex` checking it in quickupload.
+  [gbastien]
+- When several annexes are used as template by a `ConfigurablePODTemplate` (`template_annex_type`),
+  a document is generated from each of them: the download returns a zip of the generated
+  documents (named like the annexes files), the mailing list attaches every document, the
+  item export PDF form merges them and storing as annex replaces each annex used as
+  template by its generated document (its file, title, annex type and `portal_type` are
+  updated, no `scan_id` as such a template can not print it), even when it is no more
+  editable (item decided, ...) as the security is managed by the POD template
+  (its condition and `may_store_as_annex`), not by the annexes permissions.
+  `PMDocumentGenerationView.storePodTemplateAsAnnex`, `_sendPodTemplate` and
+  `_sendToRecipients` now receive the generated documents, see `_generate_documents`,
+  added `PMDocumentGenerationView.get_generated_documents`.
+  [gbastien]
+- Fixed `ToolInitializer.addAnnexType` that did not set `accepted_formats` and
+  `only_for_meeting_managers` of the `AnnexSubTypeDescriptor` on the created subtype
+  (`only_for_meeting_managers` of the annex type was set again instead).
+  [gbastien]
 
 
 4.2.29rc19 (2026-11-26)
