@@ -5,10 +5,10 @@
 
 from collective.behavior.talcondition.utils import _evaluateExpression
 from collective.contact.plonegroup.utils import get_person_from_userid
+from imio.esign import manage_session_perm
 from imio.esign.adapters import ISignable
 from imio.esign.utils import add_files_to_session
-from imio.esign.utils import get_file_info
-from imio.esign.utils import get_sessions_for
+from imio.esign.utils import get_session_annotation
 from imio.helpers.cache import get_current_user_id
 from imio.helpers.utils import is_pdf
 from imio.zamqp.pm.utils import next_scan_id_pm
@@ -28,7 +28,7 @@ def get_item_esign_signatories(obj, listify=False, signature_numbers=['1', '2'],
     """Helper to get "item" signatories respecting the esign expected format."""
     if certified:
         # certified signatures
-        return obj.getCertifiedSignatures(listify=listify, signature_numbers=signature_numbers, *kwargs)
+        return obj.getCertifiedSignatures(listify=listify, signature_numbers=signature_numbers, **kwargs)
     else:
         # item meeting signatures
         signers = obj.get_item_signatories(the_objects=True)
@@ -86,6 +86,20 @@ def esign_access_groups():
         suffixes=[MEETINGMANAGERS_GROUP_SUFFIX, ESIGNWATCHERS_GROUP_SUFFIX])
 
 
+def may_manage_session(session_id=None):
+    """Is current user able to manage (send, delete, recreate) sessions?
+       The "imio.esign: Manage Sessions" permission is given to MeetingManagers,
+       that are MeetingManager on portal_plonemeeting for every MeetingConfig,
+       so when a p_session_id is given, the permission is checked on the
+       MeetingConfig the session was created for (that does not acquire local roles)."""
+    tool = api.portal.get_tool('portal_plonemeeting')
+    obj = tool
+    if session_id is not None and str(session_id).isdigit():
+        session = get_session_annotation()["sessions"].get(int(session_id), {})
+        obj = tool.get(session.get("cfg_id", ""), tool)
+    return api.user.has_permission(manage_session_perm, obj=obj)
+
+
 def get_session_title(cfg, pod_template, obj, annex=None):
     """ """
     # use custom session title if defined on pod template, else use common session title
@@ -105,6 +119,18 @@ def get_session_title(cfg, pod_template, obj, annex=None):
     return _(ESIGN_SESSION_TITLE_PATTERN % safe_unicode(session_title))
 
 
+def get_not_finalized_session_id(annex_uid):
+    """Return the id of the esign session not in state "finalized" the annex
+       with p_annex_uid is in, None if it is not in such a session.
+       imio.esign stores the session id of every file in its "uids" mapping,
+       so we do not have to walk every sessions."""
+    annot = get_session_annotation()
+    session_id = annot["uids"].get(annex_uid)
+    session = annot["sessions"].get(session_id)
+    if session is not None and session["state"] != "finalized":
+        return session_id
+
+
 def _add_annexes_to_sign_session(
         obj,
         annexes,
@@ -115,7 +141,6 @@ def _add_annexes_to_sign_session(
         check_is_pdf=True,
         show_msg=False):
     """ """
-    context_uid = obj.UID()
     # check that file is PDF and that annex is not already in a esign session not in state "finalized"
     correct_annexes = []
     for annex in annexes:
@@ -130,37 +155,33 @@ def _add_annexes_to_sign_session(
                 type="warning",
                 request=obj.REQUEST)
             continue
-        already_in_draft_session = False
-        annex_uid = annex.UID()
-        for session_id, session in get_sessions_for(context_uid).items():
-            if session['state'] != "finalized" and \
-               get_file_info(session_id, annex_uid):
-                api.portal.show_message(
-                    translate(
-                        'annex_already_in_not_finalized_session_error',
-                        domain="PloneMeeting",
-                        mapping={'annex_title': safe_unicode(annex.Title()),
-                                 'session_id': session_id},
-                        default="Annex \"${annex_title}\" is already in session "
-                        "\"${session_id}\" that is not finalized!",
-                        context=obj.REQUEST),
-                    type="warning",
-                    request=obj.REQUEST)
-                already_in_draft_session = True
-                break
-        if not already_in_draft_session:
-            correct_annexes.append(annex)
+        not_finalized_session_id = get_not_finalized_session_id(annex.UID())
+        if not_finalized_session_id is not None:
+            api.portal.show_message(
+                translate(
+                    'annex_already_in_not_finalized_session_error',
+                    domain="PloneMeeting",
+                    mapping={'annex_title': safe_unicode(annex.Title()),
+                             'session_id': not_finalized_session_id},
+                    default="Annex \"${annex_title}\" is already in session "
+                    "\"${session_id}\" that is not finalized!",
+                    context=obj.REQUEST),
+                type="warning",
+                request=obj.REQUEST)
+            continue
+        correct_annexes.append(annex)
     annexes = correct_annexes
 
     if not annexes:
         return
 
-    # add a scan_id to each annex if not already the case
+    # add a scan_id to each annex if not already the case, an existing
+    # scan_id is already indexed so only reindex when setting a new one
     for annex in annexes:
         if not annex.scan_id:
             annex.scan_id = next_scan_id_pm()
-        # reindex scan_id and metadata
-        reindex_object(annex, idxs=['scan_id'], update_metadata=1)
+            # scan_id is only an index (not a metadata), do not update every metadata
+            reindex_object(annex, idxs=['scan_id'], update_metadata=0)
 
     # signers must be passed as a list of data with userid, email, name, label
     signers = [
@@ -168,9 +189,11 @@ def _add_annexes_to_sign_session(
         for signer in signers]
     files_uids = [annex.UID() for annex in annexes]
 
-    # add files to session
-    title = get_session_title(cfg, pod_template, obj, annex)
-    discriminators = ISignable(obj).get_discriminators(annex, pod_template)
+    # add files to session, the session title and discriminators are computed
+    # with the first annex, the stored generated document when there is one
+    first_annex = annexes[0]
+    title = get_session_title(cfg, pod_template, obj, first_annex)
+    discriminators = ISignable(obj).get_discriminators(first_annex, pod_template)
     watchers = ISignable(obj).get_watchers()
     create_session_custom_data = ISignable(obj).get_create_session_custom_data()
     sessions = add_files_to_session(
@@ -181,7 +204,8 @@ def _add_annexes_to_sign_session(
         discriminators=discriminators,
         watchers=watchers,
         create_session_custom_data=create_session_custom_data)
-    for annex in annexes:
+    # warnings here above are always shown, the confirmation only if p_show_msg
+    if show_msg:
         api.portal.show_message(
             translate(
                 'annex_added_to_sessions',

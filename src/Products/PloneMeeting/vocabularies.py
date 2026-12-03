@@ -26,10 +26,12 @@ from collective.eeafaceted.collectionwidget.vocabulary import CachedCollectionVo
 from collective.eeafaceted.dashboard.vocabulary import DashboardCollectionsVocabulary
 from collective.iconifiedcategory.content.category import Category
 from collective.iconifiedcategory.content.subcategory import Subcategory
+from collective.iconifiedcategory.utils import accepted_formats_label
 from collective.iconifiedcategory.utils import get_category_icon_url
 from collective.iconifiedcategory.utils import get_category_object
 from collective.iconifiedcategory.utils import get_config_root
 from collective.iconifiedcategory.utils import get_group
+from collective.iconifiedcategory.utils import is_accepted_format
 from collective.iconifiedcategory.vocabularies import CategoryTitleVocabulary
 from collective.iconifiedcategory.vocabularies import CategoryVocabulary
 from DateTime import DateTime
@@ -37,8 +39,6 @@ from eea.facetednavigation.interfaces import IFacetedNavigable
 from imio.annex.content.annex import IAnnex
 from imio.annex.vocabularies import ContainedAnnexesVocabulary
 from imio.annex.vocabularies import ExportPDFElementsVocabulary
-from imio.esign.utils import get_file_info
-from imio.esign.utils import get_sessions_for
 from imio.helpers import EMPTY_STRING
 from imio.helpers.cache import get_cachekey_volatile
 from imio.helpers.cache import get_plone_groups_for_user
@@ -69,6 +69,7 @@ from Products.PloneMeeting.config import NO_COMMITTEE
 from Products.PloneMeeting.config import NOT_GIVEN_ADVICE_VALUE
 from Products.PloneMeeting.config import PMMessageFactory as _
 from Products.PloneMeeting.config import POD_TEMPLATE_TOKEN_SEPARATOR
+from Products.PloneMeeting.esign.utils import get_not_finalized_session_id
 from Products.PloneMeeting.indexes import DELAYAWARE_ROW_ID_PATTERN
 from Products.PloneMeeting.indexes import REAL_ORG_UID_PATTERN
 from Products.PloneMeeting.interfaces import IMeetingConfig
@@ -3144,14 +3145,16 @@ class ItemDuplicationContainedAnnexesVocabulary(ContainedAnnexesVocabulary):
                 term.title += translate(' [reserved MeetingManagers]',
                                         domain='PloneMeeting',
                                         context=context.REQUEST)
-            # annexType ask a PDF but the file is not a PDF
-            # could happen if configuration changed after creation of annex
-            elif get_category_object(annex_obj, annex_obj.content_category).only_pdf and \
-                    annex_obj.file.contentType != 'application/pdf':
-                term.disabled = True
-                term.title += translate(' [PDF required]',
-                                        domain='imio.annex',
-                                        context=context.REQUEST)
+            else:
+                # - annexType must accept the file format, could happen
+                #   if configuration changed after creation of annex
+                annex_type = get_category_object(annex_obj, annex_obj.content_category)
+                if not is_accepted_format(annex_type, annex_obj.file.contentType):
+                    term.disabled = True
+                    term.title += translate(' [${formats} required]',
+                                            mapping={'formats': accepted_formats_label(annex_type)},
+                                            domain='PloneMeeting',
+                                            context=context.REQUEST)
 
 
 ItemDuplicationContainedAnnexesVocabularyFactory = ItemDuplicationContainedAnnexesVocabulary()
@@ -3243,23 +3246,20 @@ class ContainedAnnexesToSignVocabulary(ContainedAnnexesVocabulary):
                 term.title += translate(' [PDF required]',
                                         domain='imio.annex',
                                         context=context.REQUEST)
-            # check not already in a "draft" esign session
-            else:
-                context_uid = context.UID()
-                for session_id, session in get_sessions_for(context_uid).items():
-                    if session['state'] != "finalized" and \
-                    get_file_info(session_id, annex_info['UID']):
-                        term.disabled = True
-                        term.title += translate(' [already_in_esign_session]',
-                                                domain='PloneMeeting',
-                                                context=context.REQUEST)
+            # check not already in an esign session not in state "finalized"
+            elif get_not_finalized_session_id(annex_info['UID']) is not None:
+                term.disabled = True
+                term.title += translate(' [already_in_esign_session]',
+                                        domain='PloneMeeting',
+                                        context=context.REQUEST)
 
 
 ContainedAnnexesToSignVocabularyFactory = ContainedAnnexesToSignVocabulary()
 
 
 class EveryContainedAnnexesToSignVocabulary(object):
-    """ """
+    """Annexes to sign of the items selected in the batch action, under the
+       item title with its number and reference."""
     implements(IVocabularyFactory)
 
     def __call__(self, context):
@@ -3271,7 +3271,8 @@ class EveryContainedAnnexesToSignVocabulary(object):
                 item,
                 u"Products.PloneMeeting.vocabularies.contained_annexes_to_sign_vocabulary",
                 token_value="UID",
-                include_parent_title=True)
+                include_parent_title=True,
+                title_kwargs={'withItemNumber': True, 'withItemReference': True})
             terms += vocab._terms
         return SimpleVocabulary(terms)
 
@@ -3292,7 +3293,7 @@ DownloadAnnexesVocabularyFactory = DownloadAnnexesVocabulary()
 
 
 class ExportPDFAnnexesVocabulary(ExportPDFElementsVocabulary):
-    """Annexes that may be exported by the concatenate-annexes-batch-action,
+    """Annexes that may be exported by the export-pdf-batch-action,
        every non PDF annex is disabled, annexes may be filtered on annex types
        (category or subcategory uids)."""
 

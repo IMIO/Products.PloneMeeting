@@ -2,10 +2,204 @@ Changelog
 =========
 
 
-4.2.29rc19 (unreleased)
+4.2.29rc20 (unreleased)
 -----------------------
 
-- Nothing changed yet.
+- Unconfigure the `plone.app.linkintegrity` subscribers updating references to
+  linked elements each time an `Archetypes` element is created, copied or modified
+  (see `linkintegrity.zcml`), as link integrity is disabled globally. It parsed
+  every rich text field of an item each time an annex was added to it.
+  [gbastien]
+- Disable link integrity checks globally (checks done when removing elements)
+  when installing and in the upgrade step to `4218.1`.
+  [gbastien]
+- Added upgrade step to `4218.1` that runs upgrade steps `4217` to `4217.4`
+  and `Migrate_To_4218._configureExtraAllowedContentForCKeditor` for sites
+  migrated with the first version of the upgrade step to `4218` (`4217` to `4218`)
+  that did not run these steps added after.
+  Fixed upgrade step to `4217` that was calling `migrate_to_4216.migrate`.
+  [gbastien]
+- Speed up the check that an annex is not already in an esign session not
+  in state `finalized` (when adding annexes to a session and in vocabulary
+  `contained_annexes_to_sign_vocabulary`) by getting the session of the annex
+  from the `imio.esign` `uids` mapping instead of walking (and copying) every
+  sessions, see new helper `esign.utils.get_not_finalized_session_id`.
+  [gbastien]
+- In `PMDocumentGenerationView.storePodTemplateAsAnnex`, add the stored generated
+  document and the selected annexes to the esign session at once, so session
+  infos are computed once and selected annexes use the same session infos as the
+  generated document, including the seal when `esign_include_seal` is enabled
+  on the POD template (selected annexes were added without the seal so they were
+  added to another session).  The session title and discriminators expressions
+  receive the first annex, the stored generated document when there is one.
+  [gbastien]
+- Cache `PMSignersAdapter.get_watchers` in the `REQUEST` as it is called
+  for every element added to an esign session, by a batch action for example.
+  [gbastien]
+- When adding annexes to an esign session, only reindex the `scan_id` of an
+  annex when a new `scan_id` is set, an existing `scan_id` is already indexed.
+  [gbastien]
+- In `PMDocumentGenerationView.storePodTemplateAsAnnex` and
+  `batchactions.compute_signers`, get the annex type unrestrictedly using
+  `uuidToObject(unrestricted=True)` so it does not depend on the user being
+  able to view the annex type in the configuration.
+  [gbastien]
+- Fixed `esign.utils.get_item_esign_signatories` that passed extra parameters
+  as positional arguments to `MeetingItem.getCertifiedSignatures`, so passing
+  `from_group_in_charge=True` was using the `MeetingConfig` certified signatures.
+  [gbastien]
+- Speed up the `esignsession` etag computed on every item/meeting view, get the
+  sessions of the element files from the `imio.esign` `c_uids` and `uids` mappings
+  instead of walking (and copying) every sessions.
+  [gbastien]
+- Speed up getting item attendees and signatories, used for example to get
+  esign signers: added parameter `item_uid` to `Meeting.get_item_signatories`
+  to only get signatories of one item instead of computing it for every items,
+  `MeetingItem.get_attendees` and `MeetingItem._order_contacts` use a `set`
+  to check presence and `MeetingItem.get_attendees` does not order item absents,
+  excused and non attendees as it only checks if an attendee is not present.
+  [gbastien]
+- Added parameter `item_uid` to `Meeting.get_item_absents`, `Meeting.get_item_excused`
+  and `Meeting.get_item_non_attendees` to only get not present of one item instead of
+  copying it for every items, used by `MeetingItem.get_item_absents`,
+  `MeetingItem.get_item_excused` and `MeetingItem.get_item_non_attendees`.
+  [gbastien]
+- In `esign.utils._add_annexes_to_sign_session`, take into account parameter
+  `show_msg`, the "added to sessions" confirmation is shown once and only when
+  `show_msg=True` (so not by the store POD template as annex batch action),
+  warnings are always shown.
+  [gbastien]
+- Security: check that the POD template can be generated on the context:
+  - in `PMDocumentGenerationView.generate_and_download_doc` when storing as annex,
+    the document generation checks it but the document is not generated when storing
+    an empty file or when not storing the generated document, so a user able to view
+    an element could add annexes to an esign session using the store as annex form;
+  - in the `@@available-mailing-lists` view that displays the mailing lists recipients
+    e-mail addresses, the given `template_uid` must also be a POD template;
+  - when displaying the `@@store-pod-temlate-as-annex-form`.
+  [gbastien]
+- Managing an esign session (send to external service, delete, recreate) is only
+  possible for the MeetingManagers of the `MeetingConfig` the session was created for,
+  the `imio.esign: Manage Sessions` permission was checked on `portal_plonemeeting`
+  where every MeetingManagers are `MeetingManager`, see new helper
+  `esign.utils.may_manage_session`.
+  [gbastien]
+- When adding annexes to an esign session, reindex the new annex `scan_id` without
+  updating every metadata as `scan_id` is only an index.
+  [gbastien]
+- Added performance test storing a POD template as annex for 50 items and adding
+  it with an annex of each item to esign sessions, `_setup_esign` test helper was
+  moved to `tests/helpers.py` so it can be used by `testViews` and `testPerformances`.
+  [gbastien]
+- Added fields `ConfigurablePODTemplate.template_annex_type` and
+  `ConfigurablePODTemplate.template_annex_data_expr` to generate a document from
+  an annex of the element instead of the POD template file: the first annex of
+  this type (category or subcategory) the user may see that may be generated in
+  every format of the POD template (an ODT for odt, doc, docx, rtf, an ODS for
+  ods, csv, xls, xlsx, both for pdf), the POD template may not be generated when
+  there is no such annex.  Such a POD template does not need an `odt_file`
+  (unless reusable), the `validate_pod_file` invariant of
+  `collective.documentgenerator` is overridden in `monkey.py`.
+  As this annex is uploaded by users, it is rendered with a context only holding the
+  texts and images returned by `template_annex_data_expr`, expressions are evaluated
+  with `RestrictedPython`, other appy functions (`xhtml`, `pod`, ...) and builtins
+  (`len`, `range`, ...) are not available.  Images (like `person.signature`) are
+  inserted with the appy `document` function, for example in an ODS with
+  `do cell from+ document(content=signature, wrapInPara=False)`, it may only insert
+  an image of the data and may not use `at` nor `convertOptions`,
+  see `documentgenerator.annex_template`.
+  `template_annex_data_expr` receives the usual names (`_base_extra_expr_ctx`),
+  `pod_template` and `item` or `meeting` depending on the element, an empty
+  expression means no data, any other result must be a dict.
+  Requires `collective.documentgenerator` with `DocumentGenerationView.get_document_template`,
+  `DocumentGenerationView.get_evaluator` and managing POD templates without `odt_file` (3.51+).
+  [gbastien]
+- Annex types `only_pdf` replaced by `accepted_formats` (`collective.iconifiedcategory`),
+  a multiselect of the formats (PDF, ODT, ODS) an annex of this type may use, so for
+  example an annex type used by `ConfigurablePODTemplate.template_annex_type` may only
+  hold ODS files.  When duplicating an item or sending it to another `MeetingConfig`,
+  an annex in a format not accepted by its annex type is not kept, the message is now
+  `annex_not_kept_because_format_not_accepted_warning` and ` [${formats} required]`
+  in the duplication form.  `AnnexTypeDescriptor` parameter `only_pdf` is replaced by
+  `accepted_formats`.  Upgrade step to `4217.4` upgrades `collective.iconifiedcategory`.
+  Requires `collective.iconifiedcategory` with `accepted_formats` (0.78+) and
+  `imio.annex` checking it in quickupload.
+  [gbastien]
+- When several annexes are used as template by a `ConfigurablePODTemplate` (`template_annex_type`),
+  a document is generated from each of them: the download returns a zip of the generated
+  documents (named like the annexes files), the mailing list attaches every document, the
+  item export PDF form merges them and storing as annex replaces each annex used as
+  template by its generated document (its file, title, annex type and `portal_type` are
+  updated, no `scan_id` as such a template can not print it), even when it is no more
+  editable (item decided, ...) as the security is managed by the POD template
+  (its condition and `may_store_as_annex`), not by the annexes permissions.
+  `PMDocumentGenerationView.storePodTemplateAsAnnex`, `_sendPodTemplate` and
+  `_sendToRecipients` now receive the generated documents, see `_generate_documents`,
+  added `PMDocumentGenerationView.get_generated_documents`.
+  [gbastien]
+- Fixed `ToolInitializer.addAnnexType` that did not set `accepted_formats` and
+  `only_for_meeting_managers` of the `AnnexSubTypeDescriptor` on the created subtype
+  (`only_for_meeting_managers` of the annex type was set again instead).
+  [gbastien]
+- When storing as annex, an annex used as template (`ConfigurablePODTemplate.template_annex_type`)
+  gets every default value of the `store_as_annex` annex type (`to_sign`, `signed`, `to_approve`,
+  `approved` and `publishable`, not only `to_print` and `confidential`), even when this annex type
+  is in another group (an annex becoming a decision annex), what the `IconifiedCategorization.content_category`
+  setter does not manage, see `PMDocumentGenerationView._store_pod_template_as_annex`.
+  [gbastien]
+- In the store as annex batch action, the item title displayed above its annexes
+  to add to the esign session includes the item reference,
+  see `EveryContainedAnnexesToSignVocabulary`.  In forms (batch actions, ...),
+  the annex displayed under its item title is in bold.
+  [gbastien]
+- The esign recreate session form displays the item reference in the item
+  pretty link, see `PMRecreateSessionFormView.get_file_link`.
+  [gbastien]
+- In the `@@parapheo` Files column, the `remove_item_from_esign_session` action
+  of the annex actions panel is displayed next to the annex details, after an
+  `Actions:` label and the `More infos` link, see `PMSessionFilesView._get_remove_from_session_link`.
+  This action asks for a confirmation (`are_you_sure`), in the `@@parapheo`
+  Files column and in the annex actions panel, see `plonemeeting.js`.
+  [gbastien]
+
+
+4.2.29rc19 (2026-11-26)
+-----------------------
+
+- Items updated by batch action `UpdateProposingGroupBatchActionForm`
+  are not considered modified (modification date is kept),
+  added parameter `notify_modified=True` to `MeetingItem._update_after_edit`.
+  [gbastien]
+- Renamed `PMConcatenateAnnexesBatchActionForm` to `PMExportPDFBatchActionForm`
+  and batch action `concatenate-annexes-batch-action` to `export-pdf-batch-action`,
+  based on `imio.annex` `ExportPDFBatchActionForm`.
+  Annex types to export are no more selected, annexes to export are selected
+  (and ordered) in a list of the annexes of selected items (annexes and decision
+  annexes), coherent with the faceted `Annexes` and `Annex types` filters like it
+  is the case for `PMDownloadElementsAnnexesBatchActionForm`, see vocabulary
+  `Products.PloneMeeting.vocabularies.export_pdf_annexes_vocabulary`, non PDF
+  annexes are disabled.  Logic shared with `PMDownloadElementsAnnexesBatchActionForm`
+  is in `PMElementsAnnexesMixin`.
+  Requires `imio.annex` with `ExportPDFBatchActionForm` (2.29.0+).
+  [gbastien]
+- Adapted JS `itemExportPDF` as the `imio.annex` `ExportPDFForm` button
+  `apply_export_pdf` (`Apply`) is renamed to `download_export_pdf` (`Download`),
+  the item export PDF popup is closed when clicking on it.
+  Requires `imio.annex` with `download_export_pdf` button (2.29.0+).
+  [gbastien]
+- `PMSignersAdapter.get_discriminators` returns a tuple of strings as expected
+  by `imio.esign` instead of the discriminators joined in a single string that was
+  compared as a set of characters, so different discriminators made of the same
+  characters (like UIDs) were using the same esign session.
+  A `ValueError` is raised when `MeetingConfig.eSignDiscriminatorsTALExpr`
+  does not return a tuple or a list of strings so the configuration is fixed,
+  a returned list is turned into a tuple, default value is now `python: (cfg.getId(), )`.
+  [gbastien]
+- Display item labels between item title and item reference in the `Files` column
+  of `@@parapheo` (`@@esign-session-files`) like in the dashboards, labels and
+  item reference are now rendered by the `@@static-infos` view.
+  Fixed `@@static-infos` rendering an empty labels block for items that never had labels.
+  [gbastien]
 
 
 4.2.29rc18 (2026-11-20)
@@ -220,17 +414,6 @@ Changelog
   the advice is hidden again when going back from a final WF state if
   `MeetingConfig.defaultAdviceHiddenDuringRedaction` hides it by default.
   Added `events._update_advice_hidden_during_redaction`.
-  [gbastien]
-- Renamed `PMConcatenateAnnexesBatchActionForm` to `PMExportPDFBatchActionForm`
-  (`concatenate-annexes-batch-action`), based on `imio.annex` `ExportPDFBatchActionForm`.
-  Annex types to export are no more selected, annexes to export are selected
-  (and ordered) in a list of the annexes of selected items (annexes and decision
-  annexes), coherent with the faceted `Annexes` and `Annex types` filters like it
-  is the case for `PMDownloadElementsAnnexesBatchActionForm`, see vocabulary
-  `Products.PloneMeeting.vocabularies.export_pdf_annexes_vocabulary`, non PDF
-  annexes are disabled.  Logic shared with `PMDownloadElementsAnnexesBatchActionForm`
-  is in `PMElementsAnnexesMixin`.
-  Requires `imio.annex` with `ExportPDFBatchActionForm` (2.28.1+).
   [gbastien]
 
 4.2.28.24 (2026-09-30)

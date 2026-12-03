@@ -6,11 +6,15 @@
 #
 
 from AccessControl import Unauthorized
+from appy.pod.actions import EvaluationError
 from collective.contact.plonegroup.utils import get_own_organization
 from collective.documentgenerator.interfaces import IGenerablePODTemplates
 from collective.eeafaceted.dashboard.interfaces import IDashboardGenerablePODTemplates
+from collective.iconifiedcategory.behaviors.iconifiedcategorization import IconifiedCategorization
+from collective.iconifiedcategory.utils import calculate_category_id
 from copy import deepcopy
 from datetime import datetime
+from DateTime import DateTime
 from ftw.labels.interfaces import ILabeling
 from ftw.labels.interfaces import ILabelJar
 from imio.actionspanel.interfaces import IContentDeletable
@@ -18,9 +22,11 @@ from imio.esign import acroform as esign_acroform
 from imio.esign.adapters import ISignable
 from imio.esign.config import set_esign_registry_enabled
 from imio.esign.config import set_esign_registry_enforce_signers_order
+from imio.esign.config import set_esign_registry_seal_code
 from imio.esign.config import set_esign_registry_signers_order
 from imio.esign.utils import add_files_to_session
 from imio.esign.utils import get_session_annotation
+from imio.esign.utils import remove_files_from_session
 from imio.helpers.cache import cleanRamCacheFor
 from imio.helpers.content import get_vocab
 from imio.helpers.content import get_vocab_values
@@ -36,6 +42,7 @@ from plone.app.testing import logout
 from plone.dexterity.utils import createContentInContainer
 from plone.locking.interfaces import ILockable
 from plone.namedfile.file import NamedBlobFile
+from plone.namedfile.file import NamedImage
 from plone.testing.z2 import Browser
 from Products import PloneMeeting as products_plonemeeting
 from Products.Archetypes.event import ObjectEditedEvent
@@ -47,15 +54,20 @@ from Products.Five import BrowserView
 from Products.Five import zcml
 from Products.PloneMeeting.adapters import CAN_NOT_DELETE_ANNEX_IN_ESIGN_SESSION_ERROR
 from Products.PloneMeeting.browser.views import SEVERAL_SAME_BARCODE_ERROR
+from Products.PloneMeeting.config import ESIGNWATCHERS_GROUP_SUFFIX
 from Products.PloneMeeting.config import ITEM_DEFAULT_TEMPLATE_ID
 from Products.PloneMeeting.config import ITEM_SCAN_ID_NAME
 from Products.PloneMeeting.config import NO_COMMITTEE
+from Products.PloneMeeting.config import WriteMarginalNotes
 from Products.PloneMeeting.content.meeting import PLACE_OTHER
 from Products.PloneMeeting.esign.utils import _add_annexes_to_sign_session
+from Products.PloneMeeting.esign.utils import get_item_esign_signatories
+from Products.PloneMeeting.esign.utils import get_not_finalized_session_id
 from Products.PloneMeeting.esign.viewlets import PMAcroformErrorsViewlet
 from Products.PloneMeeting.esign.views import PMExternalSessionCreateView
 from Products.PloneMeeting.etags import ConfigModified
 from Products.PloneMeeting.etags import ContextModified
+from Products.PloneMeeting.etags import EsignSession
 from Products.PloneMeeting.etags import LinkedMeetingModified
 from Products.PloneMeeting.etags import ToolModified
 from Products.PloneMeeting.ftw_labels.utils import get_labels
@@ -73,6 +85,7 @@ from Products.PloneMeeting.utils import hasHistory
 from Products.PloneMeeting.utils import is_generated_annex
 from Products.PloneMeeting.utils import set_field_from_ajax
 from Products.statusmessages.interfaces import IStatusMessage
+from PyPDF2 import PdfFileReader
 from z3c.form.interfaces import DISPLAY_MODE
 from z3c.form.interfaces import INPUT_MODE
 from zope.component import getAdapter
@@ -86,7 +99,6 @@ from zope.viewlet.interfaces import IViewlet
 import io
 import json
 import magic
-import re
 import transaction
 import zipfile
 
@@ -845,6 +857,27 @@ class testViews(PloneMeetingTestCase):
         messages = IStatusMessage(self.request).show()
         self.assertEqual(messages[-1].message, msg)
 
+    def test_pm_PODTemplateMailingLists(self):
+        """The @@available-mailing-lists view displays the recipients (e-mail addresses)
+           of the mailing lists of a POD template, it is only available when the POD
+           template can be generated on the context."""
+        self.changeUser('pmCreator1')
+        item = self.create('MeetingItem')
+        template = self.meetingConfig.podtemplates.itemTemplate
+        template.mailing_lists = "list1;python:True;pmManager,pmReviewer1"
+        view = item.restrictedTraverse('@@available-mailing-lists')
+        # template can be generated, recipients are displayed
+        self.assertTrue(template.can_be_generated(item))
+        rendered = view(template_uid=template.UID(), output_format='odt')
+        self.assertIn('pmmanager@plonemeeting.org', rendered)
+        self.assertIn('pmreviewer1@plonemeeting.org', rendered)
+        # template can not be generated, recipients may not be displayed
+        template.tal_condition = u"python:tool.isManager(cfg)"
+        self.assertFalse(template.can_be_generated(item))
+        self.assertRaises(Unauthorized, view, template_uid=template.UID(), output_format='odt')
+        # not a POD template
+        self.assertRaises(Unauthorized, view, template_uid=item.UID(), output_format='odt')
+
     def test_pm_SendPodTemplateToMailingListRecipients(self):
         """Recipients may be defined using several ways :
            - python script;
@@ -955,6 +988,13 @@ class testViews(PloneMeetingTestCase):
         # set tal_condition and try again
         pod_template.tal_condition = u"python:tool.isManager(cfg)"
         self.assertRaises(Unauthorized, view)
+        # the document is not generated when storing an empty file or when not
+        # storing the generated document, the tal_condition is also checked
+        pod_template.store_as_annex_empty_file = True
+        self.assertRaises(Unauthorized, view)
+        pod_template.store_as_annex_empty_file = False
+        self.assertRaises(Unauthorized, view, store_generated_document='0')
+        self.assertEqual(len(get_annexes(item)), 1)
         self.changeUser('pmManager')
         self.deleteAsManager(get_annexes(item)[0].UID())
         self.assertFalse(get_annexes(item))
@@ -1057,6 +1097,186 @@ class testViews(PloneMeetingTestCase):
         self.assertEqual(
             messages[0].message,
             store_podtemplate_as_annex_wrong_annex_type_on_pod_template)
+
+    def test_pm_GenerateTemplateAnnex(self):
+        """When ConfigurablePODTemplate.template_annex_type is defined, the item annex
+           of this type is rendered instead the POD template file, with a context only
+           holding the data of ConfigurablePODTemplate.template_annex_data_expr,
+           the POD template may not be generated when the item has no such annex."""
+        pod_template, annex_type, item = self._setup_template_annex()
+        person1 = self.portal.contacts.get('person1')
+        with open(path.join(path.dirname(__file__), 'dot.gif'), 'rb') as f:
+            person1.signature = NamedImage(f.read(), filename=u'dot.gif')
+        self.changeUser('pmCreator1')
+        view = item.restrictedTraverse('@@document-generation')
+        # no annex to use as template
+        self.assertFalse(pod_template.can_be_generated(item))
+        self.assertRaises(Unauthorized, view, pod_template.UID(), 'ods')
+        annex = self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex.ods')
+        self._clean_categorized_elements_cache()
+        self.assertTrue(pod_template.can_be_generated(item))
+        generated = zipfile.ZipFile(io.BytesIO(view(pod_template.UID(), 'ods')))
+        content = generated.read('content.xml')
+        for value in ('Item title', 'Charleroi'):
+            self.assertIn('<text:p>{0}</text:p>'.format(value), content)
+        # "do cell from+ document(content=signature_1, wrapInPara=False)" inserted
+        # the signature in its cell, signature_2 is None so its cell is empty
+        self.assertEqual(content.count('<draw:frame'), 1)
+        self.assertEqual(
+            len([name for name in generated.namelist() if name.startswith('Pictures/')]), 1)
+
+        # the annex may only use the data, the same file used
+        # as a normal POD template is able to change the item
+        self.deleteAsManager(annex.UID())
+        self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex_hostile.ods')
+        self._clean_categorized_elements_cache()
+        with self.assertRaises(EvaluationError) as cm:
+            view(pod_template.UID(), 'ods')
+        self.assertIn("name 'self' is not defined", str(cm.exception))
+        self.assertEqual(item.Title(), 'Item title')
+        self.changeUser('admin')
+        normal_pod_template = self.create(
+            'ConfigurablePODTemplate',
+            title='Normal template',
+            odt_file=self._annex_file_content(annexFile=u'template_annex_hostile.ods'),
+            pod_formats=['ods'],
+            pod_portal_types=[self.meetingConfig.getItemTypeName()])
+        self.changeUser('pmCreator1')
+        view(normal_pod_template.UID(), 'ods')
+        self.assertEqual(item.Title(), 'Hacked')
+
+    def test_pm_GenerateTemplateAnnexes(self):
+        """When several annexes are used as template, a document is generated
+           from each of them: downloaded as a zip, sent as several attachments,
+           merged in the export PDF and stored in the annexes used as template."""
+        cfg = self.meetingConfig
+        pod_template, annex_type, item = self._setup_template_annex()
+        self.changeUser('pmCreator1')
+        annex1 = self.addAnnex(item, annexTitle=u'Template 1', annexType='item-annex',
+                               annexFile=u'template_annex.ods')
+        annex2 = self.addAnnex(item, annexTitle=u'Template 2', annexType='item-annex',
+                               annexFile=u'template_annex.ods')
+        self._clean_categorized_elements_cache()
+        view = item.restrictedTraverse('@@document-generation')
+
+        # download, a zip of the generated documents, named like the annexes files
+        generated = zipfile.ZipFile(io.BytesIO(view(pod_template.UID(), 'ods')))
+        self.assertEqual(self.request.RESPONSE.getHeader('content-type'), 'application/zip')
+        self.assertEqual(generated.namelist(), ['template_annex.ods', 'template_annex (2).ods'])
+        for name in generated.namelist():
+            content = zipfile.ZipFile(io.BytesIO(generated.read(name))).read('content.xml')
+            self.assertIn('<text:p>Item title</text:p>', content)
+
+        # sent to a mailing list, every document is attached
+        pod_template.mailing_lists = "list1;python:True;user1@test.be"
+        self.request.set('template_uid', pod_template.UID())
+        self.request.set('mailinglist_name', 'list1')
+        view(pod_template.UID(), 'ods')
+        self.assertEqual(
+            IStatusMessage(self.request).show()[-1].message,
+            translate('pt_mailing_sent',
+                      domain='PloneMeeting',
+                      mapping={'recipients': "user1@test.be"},
+                      context=self.request))
+        self.request.set('mailinglist_name', '')
+
+        # export PDF, the generated documents are merged
+        pod_template.pod_formats = ['ods', 'pdf']
+        self.assertEqual(len(view.get_generated_documents(pod_template.UID(), 'pdf')), 2)
+        self._enable_action('export_pdf')
+        form = item.restrictedTraverse('@@item-export-pdf-form')
+        self.request['form.widgets.elements'] = [pod_template.UID() + '__pdf']
+        form.update()
+        res = form.handleApply(form, None)
+        res.seek(0)
+        self.assertTrue("Pages\n/Count 2" in res.read())
+
+        # stored as annex, the annexes used as template are replaced by the generated
+        # documents and use the store_as_annex annex type, here a decision annex type,
+        # even when they are no more editable (item decided), the security is managed
+        # by the POD template (its condition and may_store_as_annex), not by the annexes permissions
+        decision_annex_type = cfg.annexes_types.item_decision_annexes.get(self.annexFileTypeDecision)
+        pod_template.store_as_annex = decision_annex_type.UID()
+        self.changeUser('pmManager')
+        meeting = self.create('Meeting')
+        item.setDecision(self.decisionText)
+        self.presentItem(item)
+        self.decideMeeting(meeting)
+        self.do(item, 'accept')
+        self.assertFalse(self.hasPermission(ModifyPortalContent, annex1))
+        self.assertFalse(self.hasPermission(ModifyPortalContent, annex2))
+        self.request.set('store_as_annex', '1')
+        self.request.set('HTTP_REFERER', item.absolute_url())
+        view = item.restrictedTraverse('@@document-generation')
+        view(pod_template.UID(), 'ods')
+        self.assertEqual(get_annexes(item, portal_types=['annexDecision']), [annex1, annex2])
+        for annex in (annex1, annex2):
+            self.assertEqual(annex.content_category, calculate_category_id(decision_annex_type))
+            self.assertTrue(is_generated_annex(annex, pod_template))
+            self.assertEqual(annex.Title(), pod_template.Title())
+            self.assertIsNone(annex.scan_id)
+            content = zipfile.ZipFile(io.BytesIO(annex.file.data)).read('content.xml')
+            self.assertIn('<text:p>Item title</text:p>', content)
+        # no more annex to use as template
+        self._clean_categorized_elements_cache()
+        self.assertFalse(pod_template.can_be_generated(item))
+
+    def test_pm_StoreTemplateAnnexAnnexTypeDefaultValues(self):
+        """When stored as annex, an annex used as template gets the default values
+           of the store_as_annex annex type, even of another group, they are computed
+           as the IconifiedCategorization.content_category setter does not apply
+           the default values of an annex type of another group."""
+        cfg = self.meetingConfig
+        pod_template, annex_type, item = self._setup_template_annex()
+        # generate a PDF, an ODS may not be printed (to_print is None)
+        pod_template.pod_formats = ['pdf']
+        # store as a decision annex type of which every default value is True
+        decision_annex_type = cfg.annexes_types.item_decision_annexes.get(self.annexFileTypeDecision)
+        decision_annex_type_id = calculate_category_id(decision_annex_type)
+        pod_template.store_as_annex = decision_annex_type.UID()
+        decision_annexes_group = decision_annex_type.get_category_group()
+        decision_annexes_group.to_be_printed_activated = True
+        decision_annexes_group.confidentiality_activated = True
+        decision_annexes_group.signed_activated = True
+        decision_annexes_group.approved_activated = True
+        decision_annexes_group.publishable_activated = True
+        names = ('to_print', 'confidential', 'to_sign', 'signed', 'to_approve', 'approved', 'publishable')
+        for name in names:
+            setattr(decision_annex_type, name, True)
+
+        def values(annex):
+            return {name: bool(getattr(annex, name)) for name in names}
+
+        self.changeUser('pmCreator1')
+        annex = self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex.ods')
+        self.assertEqual(values(annex), dict.fromkeys(names, False))
+
+        # the annex used as template becomes an annexDecision with every default value
+        # of the decision annex type, also in the annexes infos of the item
+        self._clean_categorized_elements_cache()
+        self.changeUser('pmManager')
+        self.request.set('store_as_annex', '1')
+        self.request.set('HTTP_REFERER', item.absolute_url())
+        item.restrictedTraverse('@@document-generation')(pod_template.UID(), 'pdf')
+        self.assertEqual(annex.portal_type, 'annexDecision')
+        self.assertEqual(annex.content_category, decision_annex_type_id)
+        self.assertEqual(annex.file.contentType, 'application/pdf')
+        self.assertEqual(values(annex), dict.fromkeys(names, True))
+        annex_infos = item.categorized_elements[annex.UID()]
+        self.assertEqual({name: annex_infos[name] for name in names}, dict.fromkeys(names, True))
+
+        # the IconifiedCategorization.content_category setter would not apply them, it looks
+        # for the current and the new annex types in the group of the annex portal_type,
+        # whether portal_type is changed to annexDecision before or after
+        self.changeUser('pmCreator1')
+        for portal_type_changed_before in (True, False):
+            other_annex = self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex.ods')
+            if portal_type_changed_before:
+                other_annex.portal_type = 'annexDecision'
+            IconifiedCategorization(other_annex).content_category = decision_annex_type_id
+            other_annex.portal_type = 'annexDecision'
+            self.assertEqual(other_annex.content_category, decision_annex_type_id)
+            self.assertEqual(values(other_annex), dict.fromkeys(names, False))
 
     def test_pm_ItemMoreInfos(self):
         '''Test the @@item-more-infos view, especially getItemsListVisibleFields
@@ -2771,8 +2991,8 @@ class testViews(PloneMeetingTestCase):
         self.assertEqual(get_annexes(item), [])
 
     def test_pm_ExportPDFBatchActionForm(self):
-        """Batch action to concatenate selected PDF annexes of selected items
-           into a single PDF, annexes are selected in the list of annexes
+        """Batch action to export selected PDF annexes of selected items
+           as a single PDF, annexes are selected in the list of annexes
            of selected items (annexes and decision annexes)."""
         self.changeUser('pmCreator1')
         item1 = self.create('MeetingItem', title='Item 1')
@@ -2786,7 +3006,7 @@ class testViews(PloneMeetingTestCase):
         self.request.form['form.widgets.uids'] = ','.join([item1.UID(), item2.UID()])
         searches_items = self.getMeetingFolder().searches_items
         # not available as not MeetingManager
-        form = searches_items.unrestrictedTraverse('@@concatenate-annexes-batch-action')
+        form = searches_items.unrestrictedTraverse('@@export-pdf-batch-action')
         self.assertRaises(Unauthorized, form)
         # as MeetingManager
         self.changeUser('pmManager')
@@ -2794,7 +3014,7 @@ class testViews(PloneMeetingTestCase):
 
         def _num_pages(annex_uids=None, two_sided=False):
             self.request['form.widgets.two_sided'] = two_sided and 'true' or 'false'
-            form = searches_items.unrestrictedTraverse('@@concatenate-annexes-batch-action')
+            form = searches_items.unrestrictedTraverse('@@export-pdf-batch-action')
             form.update()
             self.assertTrue(form.do_apply)
             # by default every selectable annexes are selected
@@ -2806,9 +3026,10 @@ class testViews(PloneMeetingTestCase):
             form.handleApply(form, None)
             pdf = self.request.get('pdf_file_content').getvalue()
             self.request.set('pdf_file_content', None)
-            return int(re.search(r'Pages\n/Count (\d+)', pdf).group(1))
+            # a single selected annex is returned as is, not rewritten
+            return PdfFileReader(io.BytesIO(pdf), strict=False).getNumPages()
 
-        form = searches_items.unrestrictedTraverse('@@concatenate-annexes-batch-action')
+        form = searches_items.unrestrictedTraverse('@@export-pdf-batch-action')
         self.assertTrue(form())
         # every annexes are listed, non PDF annexes are disabled
         self.assertEqual(len(form.widgets['annexes'].terms), 5)
@@ -2818,8 +3039,8 @@ class testViews(PloneMeetingTestCase):
         self.assertEqual(_num_pages(annex_uids=[annex2.UID()]), 1)
         # when using two_sided, a blank page is inserted
         self.assertEqual(_num_pages(two_sided=True), 3)
-        # annexes are concatenated in the selected order
-        form = searches_items.unrestrictedTraverse('@@concatenate-annexes-batch-action')
+        # annexes are exported in the selected order
+        form = searches_items.unrestrictedTraverse('@@export-pdf-batch-action')
         form.update()
         self.assertEqual(form._selected_annexes([annex2.UID(), annex1.UID()]),
                          [annex2, annex1])
@@ -2831,7 +3052,7 @@ class testViews(PloneMeetingTestCase):
         # decision annexes are also listed
         decision_annex = self.addAnnex(
             item2, relatedTo='item_decision', annexFile=self.annexFilePDF)
-        form = searches_items.unrestrictedTraverse('@@concatenate-annexes-batch-action')
+        form = searches_items.unrestrictedTraverse('@@export-pdf-batch-action')
         form.update()
         self.assertEqual(form.annexes, [annex1, annex2, decision_annex])
         self.assertEqual(_num_pages(), 3)
@@ -2841,12 +3062,12 @@ class testViews(PloneMeetingTestCase):
         financial_uid = item1.categorized_elements[annex1.UID()]['category_uid']
         self.request.form['form.widgets.referer'] = '{0}#c33={1}'.format(
             searches_items.absolute_url(), financial_uid)
-        form = searches_items.unrestrictedTraverse('@@concatenate-annexes-batch-action')
+        form = searches_items.unrestrictedTraverse('@@export-pdf-batch-action')
         form.update()
         self.assertEqual(form.annexes, [annex1, annex2])
         self.request.form['form.widgets.referer'] = '{0}#c33={1}'.format(
             searches_items.absolute_url(), overhead_uid)
-        form = searches_items.unrestrictedTraverse('@@concatenate-annexes-batch-action')
+        form = searches_items.unrestrictedTraverse('@@export-pdf-batch-action')
         form.update()
         # only non PDF annexes, nothing to export
         self.assertEqual(len(form.widgets['annexes'].terms), 2)
@@ -4524,61 +4745,6 @@ class testViews(PloneMeetingTestCase):
         form = searches_items.restrictedTraverse('@@add-advice-batch-action')
         self.assertFalse(form.available())
 
-    def _setup_esign(self):
-        """Setup for imio.esign tests."""
-        cfg = self.meetingConfig
-        cfg.setAnnexRestrictShownAndEditableAttributes(('signed_edit', ))
-        # setup signers
-        person1 = self.portal.contacts.person1
-        person1.userid = "pmReviewer1"
-        person1.reindexObject(idxs=['userid'])
-        held_pos1 = person1.held_pos1
-        held_pos1_uid = held_pos1.UID()
-        person2 = self.portal.contacts.person2
-        person2.userid = "pmReviewer2"
-        person2.reindexObject(idxs=['userid'])
-        held_pos2 = person2.held_pos2
-        held_pos2_uid = held_pos2.UID()
-        held_pos1.usages = ['signer']
-        held_pos2.usages = ['signer']
-        # setup certifiedSignatures
-        certified = [
-            {'signatureNumber': '1',
-             'name': '',
-             'function': 'Function1',
-             'held_position': held_pos1_uid,
-             'date_from': '',
-             'date_to': '',
-             },
-            {'signatureNumber': '2',
-             'name': 'Name2',
-             'function': '',
-             'held_position': held_pos2_uid,
-             'date_from': '',
-             'date_to': '',
-             },
-        ]
-        cfg.setCertifiedSignatures(certified)
-        # define correct config
-        default_annex_type = cfg.annexes_types.item_annexes.get('financial-analysis')
-        default_annex_type.aq_parent.signed_activated = True
-        annex_type = cfg.annexes_types.item_decision_annexes.get('decision-annex')
-        annex_type.to_sign = True
-        annex_type_uid = annex_type.UID()
-        pod_template = cfg.podtemplates.itemTemplate
-        pod_template.pod_formats = [u'odt', u'pdf']
-        pod_template_uid = pod_template.UID()
-        pod_template.store_as_annex = annex_type_uid
-        pod_template.esign_signers_expr = "python: utils.get_item_esign_signatories(context)"
-        self.request.form['template_uid'] = unicode(pod_template_uid)
-        self.request.form['output_format'] = u'odt'
-
-        # create meeting with items
-        self.changeUser('pmManager')
-        meeting = self._createMeetingWithItems()
-        item = meeting.get_items(ordered=True)[0]
-        return cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2
-
     def test_pm_PodTemplateStoreAsAnnexFormWithEsign(self):
         """Test the view that store a pod template as annex when using imio.esign."""
         cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2 = self._setup_esign()
@@ -4721,12 +4887,49 @@ class testViews(PloneMeetingTestCase):
         self.assertTrue(
             result.index(stored_annex.absolute_url()) <
             result.index(annex2.absolute_url()))
-        # item reference is displayed like on the item view
+        # item reference is displayed by the @@static-infos view like in the dashboards
+        # when it is displayed on the item view
         self.assertTrue(item.adapted().show_item_reference())
-        self.assertTrue(item.getItemReference())
-        self.assertIn(
-            "<span class='discreet itemReference'>{0}</span>".format(
-                item.getItemReference()), result)
+        item_reference = '<p class="discreet">{0}</p>'.format(item.getItemReference())
+        self.assertIn(item_reference, result)
+        # labels are displayed between item title and item reference like in the dashboards
+        self._enable_ftw_labels(cfg)
+        self.changeUser('pmManager')
+        # compute labels access
+        item.update_local_roles()
+        # nothing displayed when no active label
+        self.assertNotIn("labeling-viewlet", view(0))
+        ILabeling(item).update(['label1'])
+        result = view(0)
+        self.assertIn("labelcolor-green", result)
+        self.assertTrue(
+            result.index(item.absolute_url()) <
+            result.index("labeling-viewlet") <
+            result.index(item_reference))
+        # not displayed when labels are not enabled
+        self._enableField('labels', enable=False)
+        self.assertNotIn("labeling-viewlet", view(0))
+        # the "remove_item_from_esign_session" action of the annex actions panel is displayed
+        # next to the annex details, only when visible (esign enabled) and allowed,
+        # with the CSS class of the actions panel so it is confirmed
+        remove_url = u"<a class='apButtonAction_form_remove_item_from_esign_session' " \
+            u"href='{0}/@@remove-item-from-esign-session'>".format(stored_annex.absolute_url())
+        self.assertIn(remove_url, view(0))
+        set_esign_registry_enabled(False)
+        self.assertNotIn(remove_url, view(0))
+        set_esign_registry_enabled(True)
+        result = view(0)
+        self.assertIn(remove_url, result)
+        # displayed after "Actions:" and the "More infos" link
+        actions_index = result.index(u"&nbsp;Actions:")
+        self.assertTrue(
+            actions_index <
+            result.index("{0}/@@categorized-annexes".format(item.absolute_url()), actions_index) <
+            result.index(remove_url, actions_index))
+        self.changeUser('pmReviewer1')
+        self.assertFalse(self.hasPermission(WriteMarginalNotes, stored_annex))
+        self.assertNotIn(remove_url, view(0))
+        self.changeUser('pmManager')
         # delete annex, session size is correct
         # depending on version of soffice, initial size of generated pod template can be different
         initial_size = get_session_annotation()['sessions'][0]['size']
@@ -4763,6 +4966,32 @@ class testViews(PloneMeetingTestCase):
         session['state'] = 'draft'
         self.assertTrue(IContentDeletable(stored_annex).mayDelete())
 
+    def test_pm_PodTemplateStoreAsAnnexFormWithEsignMayStore(self):
+        """A user able to view an item but not to generate the POD template may not use
+           the store as annex form, especially to add annexes to an esign session when
+           not storing the generated document (in this case it is not generated)."""
+        cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2 = \
+            self._setup_esign()
+        self.request['output_format'] = u'pdf'
+        item = [itm for itm in meeting.get_items(ordered=True)
+                if itm.getProposingGroup() == self.developers_uid][0]
+        annex = self.addAnnex(item, to_sign=True, annexFile=self.annexFilePDF)
+        pod_template.tal_condition = u"python:tool.isManager(cfg)"
+        self.changeUser('pmCreator1')
+        self.assertTrue(self.hasPermission(View, item))
+        self.assertFalse(pod_template.can_be_generated(item))
+        form = item.restrictedTraverse('@@store-pod-temlate-as-annex-form')
+        # the form is not displayed
+        self.assertRaises(Unauthorized, form.update)
+        # and it is not possible to add annexes to an esign session
+        data = {'template_uid': pod_template_uid,
+                'output_format': 'pdf',
+                'store_generated_document': '0',
+                'add_to_sign_session': True,
+                'annex_ids': [annex.getId()], }
+        self.assertRaises(Unauthorized, form.form_instance._do_store_as_annex, data)
+        self.assertFalse(get_session_annotation()['sessions'])
+
     def test_pm_MeetingStoreItemsPodTemplateAsAnnexBatchActionEsign(self):
         """This will store a POD template selected in
            MeetingConfig.meetingItemTemplatesToStoreAsAnnex as an annex
@@ -4786,6 +5015,9 @@ class testViews(PloneMeetingTestCase):
         annex_not_selected = self.addAnnex(item, annexType='overhead-analysis', annexFile=self.annexFilePDF)
         action_view = annex_not_selected.restrictedTraverse('@@iconified-signed')
         action_view.set_values({'to_sign': 'true'})
+        # the pod_template includes the seal, it is also used for the selected annexes
+        set_esign_registry_seal_code(u'SEAL_CODE')
+        pod_template.esign_include_seal = True
 
         # store annex for every items
         self.request['PUBLISHED'] = form
@@ -4795,7 +5027,13 @@ class testViews(PloneMeetingTestCase):
         self.request.form['form.widgets.add_to_sign_session'] = ['selected']
         self.request.form['form.widgets.store_generated_document'] = ['1']
         self.request.form['form.widgets.annexes'] = [annex_pdf.UID()]
+        item.setItemReference('Ref. 1')
         form.update()
+        # annexes are listed under the item title with its number and reference
+        term = form.widgets['annexes'].terms.getTermByToken(annex_pdf.UID())
+        self.assertTrue(term.title.startswith(
+            u'<span class="contained_annex_parent_title">{0}. [Ref. 1] {1}</span><br>'.format(
+                item.getItemNumber(for_display=True), item.Title())))
         session_annot = get_session_annotation()
         self.assertFalse(session_annot['sessions'])
         self.assertFalse(session_annot['c_uids'])
@@ -4806,6 +5044,15 @@ class testViews(PloneMeetingTestCase):
         stored_generated_pod_template = get_annexes(item)[-1]
         self.assertEqual(session_annot['c_uids'][item.UID()],
                          [stored_generated_pod_template.UID(), annex_pdf.UID()])
+        # generated pod template and selected annex are in the same session using the seal
+        session_id = session_annot['uids'][stored_generated_pod_template.UID()]
+        self.assertEqual(session_annot['uids'][annex_pdf.UID()], session_id)
+        self.assertEqual(session_annot['sessions'][session_id]['seal'], u'SEAL_CODE')
+        # selected annex without scan_id received one, generated pod template already had one
+        for annex in (annex_pdf, stored_generated_pod_template):
+            self.assertTrue(annex.scan_id)
+            self.assertEqual(
+                [brain.UID for brain in self.catalog(scan_id=annex.scan_id)], [annex.UID()])
 
     def test_pm_RecreateEsignSession(self):
         """Test the @@recreate-session view especially custom data."""
@@ -4832,6 +5079,11 @@ class testViews(PloneMeetingTestCase):
         self.changeUser('pmCreator1')
         self.assertRaises(Unauthorized, view)
         self.changeUser('pmManager')
+        # the recreate form displays the item reference in the item pretty link
+        form = self.portal.restrictedTraverse('@@esign-session-recreate-form')
+        item.setItemReference('Ref. 1')
+        self.assertIn(u'[Ref. 1] {0}'.format(item.Title()),
+                      form.get_file_link(item, get_annexes(item)[0]))
         # let one files in old session
         old_files_uids = [f["uid"] for f in session0["files"][:-1]]
         self.request.form["file_uids"] = json.dumps(old_files_uids)
@@ -4889,6 +5141,190 @@ class testViews(PloneMeetingTestCase):
         # @@parapheo specifies that signers are displayed in the signing order
         self.assertIn("Signers (signing order)", self.portal.restrictedTraverse('@@parapheo')())
 
+    def test_pm_EsignDiscriminators(self):
+        """Annexes are added to separate esign sessions when the discriminators
+           returned by MeetingConfig.eSignDiscriminatorsTALExpr are different.
+           Discriminators must be compared as a tuple of strings and not as a set
+           of characters, this is the case for example when discriminating on an UID
+           as different UIDs are often made of the same characters."""
+        cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2 = \
+            self._setup_esign()
+        cfg.setESignDiscriminatorsTALExpr('python: (obj.Title(), )')
+        item1, item2, item3 = meeting.get_items(ordered=True)[0:3]
+        # different discriminators made of the same characters
+        item1.setTitle('Item 12')
+        item2.setTitle('Item 21')
+        item3.setTitle('Item 12')
+
+        def _add_annex_to_sign_session(itm):
+            annex = self.addAnnex(itm, to_sign=True, annexFile=self.annexFilePDF)
+            sessions = _add_annexes_to_sign_session(
+                itm, [annex], cfg, pod_template, ISignable(itm).get_signers())
+            return [session_id for session_id, session in sessions]
+
+        self.assertEqual(_add_annex_to_sign_session(item1), [0])
+        # different discriminator, a new session is created
+        self.assertEqual(_add_annex_to_sign_session(item2), [1])
+        # same discriminator as item1, added to same session
+        self.assertEqual(_add_annex_to_sign_session(item3), [0])
+        sessions = get_session_annotation()['sessions']
+        self.assertEqual(len(sessions[0]['files']), 2)
+        self.assertEqual(len(sessions[1]['files']), 1)
+
+        # discriminators are a tuple of strings as expected by imio.esign
+        annex = self.addAnnex(item1, to_sign=True, annexFile=self.annexFilePDF)
+        self.assertEqual(ISignable(item1).get_discriminators(annex, pod_template), ('Item 12', ))
+        # the expression may return a list, turned into a tuple
+        cfg.setESignDiscriminatorsTALExpr('python: [obj.Title()]')
+        self.assertEqual(ISignable(item1).get_discriminators(annex, pod_template), ('Item 12', ))
+        cfg.setESignDiscriminatorsTALExpr('')
+        self.assertEqual(ISignable(item1).get_discriminators(annex, pod_template), ())
+        # the expression must return a tuple or a list of strings, an error is
+        # raised so the configuration is fixed instead of using a wrong session
+        for wrong_expr in ('python: obj.Title()',
+                           'python: (obj.Title(), 1)',
+                           'python: [obj.Title(), 1]'):
+            cfg.setESignDiscriminatorsTALExpr(wrong_expr)
+            self.assertRaises(ValueError, ISignable(item1).get_discriminators, annex, pod_template)
+            self.assertRaises(ValueError, _add_annexes_to_sign_session,
+                              item1, [annex], cfg, pod_template, ISignable(item1).get_signers())
+
+    def test_pm_EsignAnnexInNotFinalizedSession(self):
+        """An annex that is in an esign session not in state "finalized" can not be
+           added to a session again and is disabled in the vocabulary used to select
+           the annexes to add to a session, see get_not_finalized_session_id."""
+        cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2 = \
+            self._setup_esign()
+        annex = self.addAnnex(item, to_sign=True, annexFile=self.annexFilePDF)
+        annex_uid = annex.UID()
+        signers = ISignable(item).get_signers()
+
+        def _annex_term_disabled():
+            vocab = get_vocab(
+                item, 'Products.PloneMeeting.vocabularies.contained_annexes_to_sign_vocabulary')
+            return vocab.getTerm(annex.getId()).disabled
+
+        # not in a session
+        self.assertIsNone(get_not_finalized_session_id(annex_uid))
+        self.assertIsNone(get_not_finalized_session_id('unknown_uid'))
+        self.assertFalse(_annex_term_disabled())
+        session_id, session = _add_annexes_to_sign_session(
+            item, [annex], cfg, pod_template, signers)[0]
+        self.assertEqual(get_not_finalized_session_id(annex_uid), session_id)
+        self.assertTrue(_annex_term_disabled())
+        # can not be added again while the session is not finalized
+        self.assertIsNone(_add_annexes_to_sign_session(item, [annex], cfg, pod_template, signers))
+        self.assertEqual(len(session['files']), 1)
+        # once the session is finalized, it can be added to a new session
+        session['state'] = 'finalized'
+        self.assertIsNone(get_not_finalized_session_id(annex_uid))
+        self.assertFalse(_annex_term_disabled())
+        new_session_id, new_session = _add_annexes_to_sign_session(
+            item, [annex], cfg, pod_template, signers)[0]
+        self.assertNotEqual(new_session_id, session_id)
+        self.assertEqual(get_not_finalized_session_id(annex_uid), new_session_id)
+        self.assertTrue(_annex_term_disabled())
+
+    def test_pm_AddAnnexesToSignSessionMessages(self):
+        """_add_annexes_to_sign_session only shows the "added to sessions"
+           confirmation when p_show_msg is True, warnings are always shown."""
+        cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2 = \
+            self._setup_esign()
+        signers = ISignable(item).get_signers()
+        annex1 = self.addAnnex(item, to_sign=True, annexFile=self.annexFilePDF)
+        annex2 = self.addAnnex(item, to_sign=True, annexFile=self.annexFilePDF)
+        status_messages = IStatusMessage(self.request)
+        status_messages.show()
+        # no confirmation when show_msg=False
+        _add_annexes_to_sign_session(item, [annex1], cfg, pod_template, signers)
+        self.assertEqual(status_messages.show(), [])
+        # a warning is shown when annex is already in a session, even when show_msg=False
+        _add_annexes_to_sign_session(item, [annex1], cfg, pod_template, signers)
+        self.assertEqual([message.type for message in status_messages.show()], [u'warning'])
+        # confirmation shown when show_msg=True
+        session_id = _add_annexes_to_sign_session(
+            item, [annex2], cfg, pod_template, signers, show_msg=True)[0][0]
+        messages = status_messages.show()
+        self.assertEqual([message.type for message in messages], [u'info'])
+        self.assertIn(str(session_id), messages[0].message)
+
+    def test_pm_GetItemEsignSignatories(self):
+        """utils.get_item_esign_signatories passes extra parameters to
+           MeetingItem.getCertifiedSignatures, like "from_group_in_charge"."""
+        self.meetingConfig.setCertifiedSignatures(
+            [{'signatureNumber': '1',
+              'name': 'Name1',
+              'function': 'Function1',
+              'held_position': '_none_',
+              'date_from': '',
+              'date_to': '',
+              }])
+        # set vendors in charge of developers, with their own signatures
+        self.developers.groups_in_charge = (self.vendors_uid, )
+        self.vendors.certified_signatures = [
+            {'signatureNumber': '1',
+             'name': 'GroupInChargeName1',
+             'function': 'GroupInChargeFunction1',
+             'held_position': None,
+             'date_from': '',
+             'date_to': '',
+             }]
+        self.changeUser('pmCreator1')
+        item = self.create('MeetingItem')
+        self.assertEqual(get_item_esign_signatories(item)['1']['name'], 'Name1')
+        self.assertEqual(
+            get_item_esign_signatories(item, from_group_in_charge=True)['1']['name'],
+            'GroupInChargeName1')
+
+    def test_pm_EsignSessionETag(self):
+        """The "esignsession" etag is the last_update of the sessions
+           the files of the element are in."""
+        cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2 = \
+            self._setup_esign()
+        item2 = meeting.get_items(ordered=True)[1]
+        self.assertEqual(EsignSession(item, self.request)(), 'esignsession_0')
+        annex = self.addAnnex(item, to_sign=True, annexFile=self.annexFilePDF)
+        session_id, session = _add_annexes_to_sign_session(
+            item, [annex], cfg, pod_template, ISignable(item).get_signers())[0]
+        self.assertEqual(EsignSession(item, self.request)(),
+                         'esignsession_' + str(float(DateTime(session['last_update']))))
+        # an element without file in a session is not impacted
+        self.assertEqual(EsignSession(item2, self.request)(), 'esignsession_0')
+        # changed when the session is updated
+        session['last_update'] = datetime(2030, 1, 1)
+        self.assertEqual(EsignSession(item, self.request)(),
+                         'esignsession_' + str(float(DateTime(datetime(2030, 1, 1)))))
+        # no more in a session
+        remove_files_from_session([annex.UID()])
+        self.assertEqual(EsignSession(item, self.request)(), 'esignsession_0')
+        # esign disabled
+        _add_annexes_to_sign_session(item, [annex], cfg, pod_template, ISignable(item).get_signers())
+        self.assertNotEqual(EsignSession(item, self.request)(), 'esignsession_0')
+        set_esign_registry_enabled(False)
+        self.assertEqual(EsignSession(item, self.request)(), 'esignsession_0')
+
+    def test_pm_EsignGetWatchers(self):
+        """PMSignersAdapter.get_watchers returns the emails of the members of the
+           MeetingConfig "esignwatchers" group, without duplicates, it is cached in
+           the REQUEST as it is called for every element added to a session."""
+        cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2 = \
+            self._setup_esign()
+        watchers_group_id = "{0}_{1}".format(cfg.getId(), ESIGNWATCHERS_GROUP_SUFFIX)
+        self._addPrincipalToGroup('pmCreator1', watchers_group_id)
+        self._addPrincipalToGroup('pmCreator1b', watchers_group_id)
+        # pmCreator2 uses same email as pmCreator1
+        api.user.get('pmCreator2').setMemberProperties({'email': 'pmcreator1@plonemeeting.org '})
+        self._addPrincipalToGroup('pmCreator2', watchers_group_id)
+        expected = ['pmcreator1@plonemeeting.org', 'pmcreator1b@plonemeeting.org']
+        watchers = ISignable(item).get_watchers()
+        self.assertEqual(sorted(watchers), expected)
+        # returned value is a copy, changing it does not change the cached value
+        watchers.append('other@plonemeeting.org')
+        self.assertEqual(sorted(ISignable(item).get_watchers()), expected)
+        # cached in the REQUEST, a member added during the same request is not returned
+        self._addPrincipalToGroup('pmReviewer1', watchers_group_id)
+        self.assertEqual(sorted(ISignable(item).get_watchers()), expected)
+
     def test_pm_Parapheo_available(self):
         """@@parapheo is available to MeetingManagers, esign watchers and signers."""
         # create 2 sessions with different signers
@@ -4935,6 +5371,44 @@ class testViews(PloneMeetingTestCase):
         self.assertTrue(parapheo.available())
         self.assertEqual(len(parapheo.get_sessions()), 1)
         self.assertEqual(parapheo.get_sessions()[0]["id"], 1)
+
+    def test_pm_EsignManageSessionOfMeetingConfig(self):
+        """MeetingManagers are MeetingManager on the tool for every MeetingConfig,
+           managing (send, delete, recreate) a session is only possible for the
+           MeetingManagers of the MeetingConfig the session was created for."""
+        cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2 = \
+            self._setup_esign()
+        annex = self.addAnnex(item, to_sign=True, annexFile=self.annexFilePDF)
+        session_id = _add_annexes_to_sign_session(
+            item, [annex], cfg, pod_template, ISignable(item).get_signers())[0][0]
+        delete_view = self.portal.restrictedTraverse('@@esign-session-delete')
+        send_view = self.portal.restrictedTraverse('@@external-esign-session-create')
+        recreate_views = [self.portal.restrictedTraverse('@@esign-session-recreate'),
+                          self.portal.restrictedTraverse('@@esign-session-recreate-form')]
+
+        def _may_manage():
+            return [delete_view.may_delete_session(),
+                    send_view.may_create_external_sessions()] + \
+                [view.may_recreate_session() for view in recreate_views]
+
+        # without session, permission is checked on the tool,
+        # this is used to display the buttons in the sessions listing
+        self.changeUser('pmManager2')
+        self.assertEqual(_may_manage(), [True, True, True, True])
+        # pmManager2 is not MeetingManager of cfg, the session MeetingConfig
+        self.assertFalse(self.tool.isManager(cfg))
+        self.request.form['esign_session_id'] = str(session_id)
+        self.request.form['session_id'] = str(session_id)
+        self.assertEqual(_may_manage(), [False, False, False, False])
+        self.assertRaises(Unauthorized, delete_view)
+        self.assertRaises(Unauthorized, send_view)
+        self.assertRaises(Unauthorized, recreate_views[0])
+        self.assertTrue(session_id in get_session_annotation()['sessions'])
+        # pmManager is MeetingManager of cfg
+        self.changeUser('pmManager')
+        self.assertEqual(_may_manage(), [True, True, True, True])
+        delete_view()
+        self.assertFalse(session_id in get_session_annotation()['sessions'])
 
     def test_pm_EsignSignersVocabulary(self):
         """The imio.esign.signers vocabulary is overrided and lists every

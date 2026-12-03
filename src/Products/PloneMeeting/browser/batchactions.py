@@ -150,7 +150,8 @@ def compute_signers(obj, pod_template):
             signers = ISignable(obj).get_signers()
         except ValueError as msg:
             signers_error_msg = msg
-    return signers, raw_signers, signers_error_msg, esign_enabled, uuidToObject(pod_template.store_as_annex)
+    return signers, raw_signers, signers_error_msg, esign_enabled, \
+        uuidToObject(pod_template.store_as_annex, unrestricted=True)
 
 
 @provider(IContextAwareDefaultFactory)
@@ -744,7 +745,7 @@ class PMElementsAnnexesMixin(object):
 
 
 class PMExportPDFBatchActionForm(PMElementsAnnexesMixin, ExportPDFBatchActionForm):
-    """Concatenate PDF annexes of selected items into a single PDF,
+    """Export PDF annexes of selected items as a single PDF,
        available to MeetingManagers on items dashboards and meeting view.
        Annexes to export are selected in a list of the annexes of selected items
        (annexes and decision annexes), coherent with the faceted

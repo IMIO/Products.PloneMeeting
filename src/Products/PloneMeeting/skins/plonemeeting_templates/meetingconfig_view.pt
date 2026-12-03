@@ -1478,7 +1478,8 @@
                                tal:content="python: obj.UID()">Uid</span>
                        </div>
                      </div>
-                    <div class="discreet">
+                    <div class="discreet"
+                         tal:condition="python: getattr(obj, 'odt_file', None) or not getattr(obj, 'template_annex_type', None)">
                        <label class="horizontal" i18n:domain="plone" i18n:translate="">File</label>
                        <div>
                          <span class="text-widget textline-field"

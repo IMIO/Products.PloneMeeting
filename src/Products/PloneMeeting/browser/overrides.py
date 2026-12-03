@@ -37,6 +37,7 @@ from imio.helpers.security import check_zope_admin
 from imio.history.browser.views import IHContentHistoryView
 from imio.history.browser.views import IHDocumentBylineViewlet
 from imio.pyutils.system import get_git_tag
+from io import BytesIO
 from plone import api
 from plone import namedfile
 from plone.app.content.browser.foldercontents import FolderContentsView
@@ -61,6 +62,10 @@ from Products.PloneMeeting.config import ITEM_DEFAULT_TEMPLATE_ID
 from Products.PloneMeeting.config import ITEM_SCAN_ID_NAME
 from Products.PloneMeeting.config import MEETINGMANAGERS_GROUP_SUFFIX
 from Products.PloneMeeting.content.meeting import IMeeting
+from Products.PloneMeeting.documentgenerator.annex_template import check_template_annex
+from Products.PloneMeeting.documentgenerator.annex_template import get_template_annex_data
+from Products.PloneMeeting.documentgenerator.annex_template import get_template_annexes
+from Products.PloneMeeting.documentgenerator.annex_template import TemplateAnnexEvaluator
 from Products.PloneMeeting.esign.utils import _add_annexes_to_sign_session
 from Products.PloneMeeting.interfaces import IConfigElement
 from Products.PloneMeeting.MeetingConfig import POWEROBSERVERPREFIX
@@ -77,10 +82,14 @@ from Products.PloneMeeting.utils import normalize_id
 from Products.PloneMeeting.utils import sendMail
 from Products.PloneMeeting.utils import set_field_from_ajax
 from zope.container.interfaces import INameChooser
+from zope.event import notify
 from zope.i18n import translate
+from zope.lifecycleevent import ObjectModifiedEvent
 
 import html
+import os
 import sys
+import zipfile
 
 
 class PMFolderContentsView(FolderContentsView):
@@ -1152,15 +1161,105 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
         generation_context['itemUids'] = generation_context.get('uids', [])
         return generation_context
 
+    # annex used as template currently generated, see _generate_documents
+    template_annex = None
+
+    def get_document_template(self, pod_template):
+        """When p_pod_template.template_annex_type is defined, render the annex
+           of this type (the first one if not generating every annex),
+           see documentgenerator.annex_template."""
+        if not getattr(pod_template, 'template_annex_type', None):
+            return super(PMDocumentGenerationView, self).get_document_template(pod_template)
+        annex = self.template_annex or get_template_annexes(self.context, pod_template)[0]
+        check_template_annex(annex)
+        return annex.file
+
+    def _template_annexes(self, pod_template):
+        """Annexes used as template by p_pod_template, [None] when not using a
+           template_annex_type or when no such annex, the document is then generated
+           as usual, refused by the POD template condition when no such annex."""
+        if getattr(pod_template, 'template_annex_type', None):
+            annexes = get_template_annexes(self.context, pod_template)
+            if annexes:
+                return annexes
+        return [None]
+
+    def _template_annex_filename(self, annex, output_format):
+        """Filename of the document generated from p_annex, named like the annex file."""
+        return u'{0}.{1}'.format(
+            os.path.splitext(safe_unicode(annex.file.filename))[0], output_format)
+
+    def _generate_documents(self, pod_template, output_format):
+        """Generate p_pod_template, once by annex used as template when using
+           a template_annex_type, return a list of (annex or None, filename, data)."""
+        documents = []
+        try:
+            for annex in self._template_annexes(pod_template):
+                self.template_annex = annex
+                data = super(PMDocumentGenerationView, self).generate_and_download_doc(
+                    pod_template, output_format)
+                filename = annex and self._template_annex_filename(annex, output_format) or \
+                    self._get_filename()
+                documents.append((annex, filename, data))
+        finally:
+            self.template_annex = None
+        return documents
+
+    def get_generated_documents(self, template_uid, output_format):
+        """Data of the documents generated from POD template p_template_uid,
+           one by annex used as template when using a template_annex_type."""
+        self.pod_template, self.output_format = self._get_base_args(template_uid, output_format)
+        return [data for annex, filename, data in
+                self._generate_documents(self.pod_template, self.output_format)]
+
+    def _zip_documents(self, documents):
+        """Return a zip of p_documents, list of (annex, filename, data)."""
+        result = BytesIO()
+        zip_file = zipfile.ZipFile(result, 'w', zipfile.ZIP_DEFLATED)
+        filenames = []
+        for annex, filename, data in documents:
+            name, extension = os.path.splitext(filename)
+            number = 1
+            while filename in filenames:
+                number += 1
+                filename = u'{0} ({1}){2}'.format(name, number, extension)
+            filenames.append(filename)
+            zip_file.writestr(filename, data)
+        zip_file.close()
+        self._set_header_response(u'{0}.zip'.format(os.path.splitext(self._get_filename())[0]))
+        return result.getvalue()
+
+    def get_evaluator(self, pod_template):
+        """When p_pod_template.template_annex_type is defined, the annex is
+           rendered with a context only holding the template_annex_data_expr data."""
+        if not getattr(pod_template, 'template_annex_type', None):
+            return super(PMDocumentGenerationView, self).get_evaluator(pod_template)
+        return TemplateAnnexEvaluator(get_template_annex_data(self.context, pod_template))
+
     def generate_and_download_doc(self, pod_template, output_format, **kwargs):
         """When generating a template :
            - check if need to generate in case store as annex and store_as_annex_empty_file is True;
+           - generate it once by annex used as template when using a template_annex_type;
            - send to mailing list if relevant;
-           - or just generate the template."""
+           - store as annex if relevant;
+           - or return the generated document, a zip when generated from several annexes."""
 
         return_portal_msg_code = kwargs.get('return_portal_msg_code', False)
-        if self.request.get('store_as_annex', '0') == '1' and \
-            pod_template.store_as_annex_empty_file is True:
+        store_as_annex = self.request.get('store_as_annex', '0') == '1'
+        # being able to store as annex (and to add annexes to an esign session) is managed
+        # by the fact that the pod_template can be generated, this is checked by the document
+        # generation but the document is not generated when storing an empty file or when not
+        # storing the generated document, so check it here for every store as annex
+        if store_as_annex and not pod_template.can_be_generated(self.context):
+            # while batch generating, return message if one element can not be generated
+            if return_portal_msg_code:
+                msg_code = 'store_podtemplate_as_annex_can_not_be_generated'
+                return msg_code, {
+                    'obj_url': self.context.absolute_url(),
+                    'pod_template_title': safe_unicode(pod_template.Title())}
+            raise Unauthorized('You are not allowed to generate this document.')
+
+        if store_as_annex and pod_template.store_as_annex_empty_file is True:
             generated_template = translate('empty_annex_file_content',
                                            domain='PloneMeeting',
                                            context=self.request)
@@ -1168,21 +1267,14 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
             # so it is applied on stored annex
             helper_view = self.get_generation_context_helper()
             helper_view.get_scan_id()
-        elif self.request.get('store_as_annex', '0') == '1' and \
-             kwargs.get('store_generated_document', '1') == '0':
+            documents = [(annex, self._get_filename(store_as_annex=True), generated_template)
+                         for annex in self._template_annexes(pod_template)]
+        elif store_as_annex and kwargs.get('store_generated_document', '1') == '0':
             # in case we do not store generated template, do not generate it
-            generated_template = ''
+            documents = []
         else:
-            # while batch generating, return message if one element can not be generated
-            if return_portal_msg_code and not pod_template.can_be_generated(self.context):
-                msg_code = 'store_podtemplate_as_annex_can_not_be_generated'
-                return msg_code, {
-                    'obj_url': self.context.absolute_url(),
-                    'pod_template_title': safe_unicode(pod_template.Title())}
             try:
-                generated_template = super(
-                    PMDocumentGenerationView, self).generate_and_download_doc(
-                        pod_template, output_format)
+                documents = self._generate_documents(pod_template, output_format)
             except Exception as e:
                 if return_portal_msg_code:
                     msg_code = 'store_podtemplate_as_annex_generation_error'
@@ -1195,22 +1287,24 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
 
         # check if we have to send this generated POD template or to render it
         if self.request.get('mailinglist_name'):
-            return self._sendPodTemplate(generated_template)
+            return self._sendPodTemplate(documents)
         # check if we need to store the generated document
-        elif self.request.get('store_as_annex', '0') == '1':
+        elif store_as_annex:
             add_to_sign_session = kwargs.get('add_to_sign_session', False)
             annex_ids_to_add_to_session = kwargs.get('annex_ids_to_add_to_session', False)
             store_generated_document = kwargs.get('store_generated_document', '1')
             return self.storePodTemplateAsAnnex(
-                generated_template,
+                documents,
                 pod_template,
                 output_format,
                 add_to_sign_session=add_to_sign_session,
                 annex_ids_to_add_to_session=annex_ids_to_add_to_session,
                 store_generated_document=store_generated_document,
                 return_portal_msg_code=return_portal_msg_code)
+        elif len(documents) == 1:
+            return documents[0][2]
         else:
-            return generated_template
+            return self._zip_documents(documents)
 
     def _annexes_types_mapping(self):
         """Return mapping between annexes_types categories and portal_type
@@ -1227,14 +1321,20 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
         return mapping
 
     def storePodTemplateAsAnnex(self,
-                                generated_template_data,
+                                documents,
                                 pod_template,
                                 output_format,
                                 store_generated_document='1',
                                 add_to_sign_session=False,
                                 annex_ids_to_add_to_session=[],
                                 return_portal_msg_code=False):
-        '''Store given p_generated_template_data as annex using p_pod_template.store_as_annex annex_type uid.'''
+        '''Store given p_documents (list of (annex or None, filename, data), see
+           _generate_documents) as annex using p_pod_template.store_as_annex annex_type uid,
+           when generated from an annex used as template, this annex is updated.
+           The security is managed by the POD template (its condition and may_store_as_annex),
+           not by the annexes permissions: an annex used as template is replaced even when
+           it is no more editable (item decided, ...).'''
+        using_template_annexes = bool(getattr(pod_template, 'template_annex_type', None))
         # first check if current member is able to store_as_annex
         if not PMDocumentGeneratorLinksViewlet(
                 self.context,
@@ -1249,7 +1349,7 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
         # ConfigurablePodTemplate.store_as_annex and it could contain an annex_type
         # that does not correspond to the context the document is generated on
         plone_utils = api.portal.get_tool('plone_utils')
-        annex_type = api.content.find(UID=pod_template.store_as_annex)[0].getObject()
+        annex_type = uuidToObject(pod_template.store_as_annex, unrestricted=True)
         annex_type_group = annex_type.get_category_group()
         if self.context.portal_type not in \
            self._annexes_types_mapping()[annex_type_group.getId()]:
@@ -1285,12 +1385,14 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
                     return self.request.RESPONSE.redirect(self.request['HTTP_REFERER'])
 
         # now check that an annex was not already stored using same pod_template
-        # indeed we may not store the same generated pod_template several times
+        # indeed we may not store the same generated pod_template several times,
+        # annexes used as template are replaced by the generated documents
+        stored_annexes = []
         if store_generated_document != '0':
             # manage when store_generated_document=='1', can not store if already stored
             # or when store_generated_document=='2', overwrite if exist
             for annex in get_annexes(self.context):
-                if is_generated_annex(annex, pod_template):
+                if not using_template_annexes and is_generated_annex(annex, pod_template):
                     if store_generated_document == '1':
                         msg_code = 'store_podtemplate_as_annex_can_not_store_several_times'
                         if return_portal_msg_code:
@@ -1351,7 +1453,7 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
             allowedContentTypeIds = [allowedContentType.getId() for allowedContentType
                                      in self.context.allowedContentTypes()]
 
-            if annex_portal_type not in allowedContentTypeIds:
+            if not using_template_annexes and annex_portal_type not in allowedContentTypeIds:
                 msg_code = 'store_podtemplate_as_annex_can_not_add_annex'
                 if return_portal_msg_code:
                     return msg_code, {}
@@ -1363,37 +1465,26 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
                     plone_utils.addPortalMessage(msg, type='error')
                     return self.request.RESPONSE.redirect(self.request['HTTP_REFERER'])
 
-            # proceed, add annex and redirect user to the annexes table view
-            stored_annex = self._store_pod_template_as_annex(
-                pod_template,
-                output_format,
-                generated_template_data,
-                annex_type,
-                annex_portal_type)
+            # proceed, add annexes and redirect user to the annexes table view
+            for annex, filename, data in documents:
+                stored_annexes.append(self._store_pod_template_as_annex(
+                    pod_template, filename, data, annex_type, annex_portal_type, annex=annex))
 
-            # add to eSign session if necessary
-            # now that signers and annex is correct, we can add it to session
-            if add_to_sign_session:
-                seal = get_esign_registry_seal_code() if pod_template.esign_include_seal else None
-                _add_annexes_to_sign_session(
-                    self.context,
-                    [stored_annex],
-                    self.cfg,
-                    pod_template,
-                    signers,
-                    seal=seal,
-                    show_msg=not return_portal_msg_code)
-
-        # add annexes to session if relevant
-        if add_to_sign_session and annex_ids_to_add_to_session:
-            annexes_to_sign = [self.context.get(annex_id) for annex_id in annex_ids_to_add_to_session]
+        # add to eSign session if necessary, the stored generated documents first
+        # then the selected annexes, everything is added at once so it uses the
+        # same session infos (signers, seal, ...) defined by the pod_template
+        if add_to_sign_session:
+            annexes_to_sign = stored_annexes + \
+                [self.context.get(annex_id) for annex_id in annex_ids_to_add_to_session or []]
             if annexes_to_sign:
+                seal = get_esign_registry_seal_code() if pod_template.esign_include_seal else None
                 _add_annexes_to_sign_session(
                     self.context,
                     annexes_to_sign,
                     self.cfg,
                     pod_template,
-                    signers=signers,
+                    signers,
+                    seal=seal,
                     show_msg=not return_portal_msg_code)
 
         if not return_portal_msg_code:
@@ -1421,37 +1512,53 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
 
     def _store_pod_template_as_annex(self,
                                      pod_template,
-                                     output_format,
-                                     generated_template_data,
+                                     filename,
+                                     data,
                                      annex_type,
-                                     annex_portal_type):
-        """Private method that stores a p_generated_template as an annex of
-           p_annex_portal_type using p_annex_type."""
-        filename = safe_unicode(self._get_filename(store_as_annex=True))
-        annex_file = namedfile.NamedBlobFile(
-            generated_template_data,
-            filename=filename)
-        annex_type_category_id = collective_iconifiedcategory_safe_utils.calculate_category_id(annex_type)
+                                     annex_portal_type,
+                                     annex=None):
+        """Private method that stores generated p_data as an annex of
+           p_annex_portal_type using p_annex_type and returns it.  When p_annex is
+           given, it is the annex used as template, it is updated: its file is replaced,
+           it becomes an annex of p_annex_type using its default values."""
         annex_type_group = annex_type.get_category_group()
-        to_print_default = annex_type_group.to_be_printed_activated and annex_type.to_print or False
-        confidential_default = annex_type_group.confidentiality_activated and annex_type.confidential or False
-        # if we find an annex_scan_id in the REQUEST, we use it on the created annex
-        scan_id = self.request.get(ITEM_SCAN_ID_NAME, None)
-        title = self._get_stored_annex_title(pod_template)
-        id = normalize_id(title)
-        id = INameChooser(self.context).chooseName(id, self.context)
-        return api.content.create(
-            container=self.context,
-            type=annex_portal_type,
-            id=id,
-            title=title,
-            file=annex_file,
-            content_category=annex_type_category_id,
-            to_print=to_print_default,
-            confidential=confidential_default,
-            # the stored annex is generated from pod_template, see utils.is_generated_annex
-            conv_from_uid=pod_template.UID(),
-            scan_id=scan_id)
+        attrs = {
+            'title': self._get_stored_annex_title(pod_template),
+            'file': namedfile.NamedBlobFile(data, filename=safe_unicode(filename)),
+            'content_category': collective_iconifiedcategory_safe_utils.calculate_category_id(annex_type),
+            # default values of p_annex_type, set by categorized_content_created on a new annex
+            # but not on an annex used as template.  The IconifiedCategorization.content_category
+            # setter, that applies them when the annex type changes, can not be used: it looks for
+            # the current and the new annex types in the group of the annex portal_type, so it
+            # silently ignores an annex type of another group (an annex used as template becoming
+            # an annexDecision), see test_pm_StoreTemplateAnnexAnnexTypeDefaultValues
+            'to_print': annex_type_group.to_be_printed_activated and annex_type.to_print or False,
+            'confidential': annex_type_group.confidentiality_activated and annex_type.confidential or False,
+            'to_sign': annex_type_group.signed_activated and annex_type.to_sign or False,
+            'signed': annex_type_group.signed_activated and annex_type.signed or False,
+            'to_approve': annex_type_group.approved_activated and annex_type.to_approve or False,
+            'approved': annex_type_group.approved_activated and annex_type.approved or False,
+            'publishable': annex_type_group.publishable_activated and annex_type.publishable or False,
+            # the stored annex is generated from pod_template, see utils.is_generated_annex,
+            # set when the annex is created so imio.esign does not check its acroform tags
+            'conv_from_uid': pod_template.UID(),
+            # if we find an annex_scan_id in the REQUEST, we use it on the created annex,
+            # an annex used as template can not print it as it only uses given data
+            'scan_id': annex is None and self.request.get(ITEM_SCAN_ID_NAME, None) or None,
+        }
+        if annex is None:
+            id = normalize_id(attrs['title'])
+            id = INameChooser(self.context).chooseName(id, self.context)
+            annex = api.content.create(container=self.context, type=annex_portal_type, id=id, **attrs)
+        else:
+            # annex permissions are not checked on purpose, see storePodTemplateAsAnnex
+            # annex and annexDecision only differ by their portal_type
+            annex.portal_type = annex_portal_type
+            for name, value in attrs.items():
+                setattr(annex, name, value)
+            annex.reindexObject()
+            notify(ObjectModifiedEvent(annex))
+        return annex
 
     def _get_stored_annex_title(self, pod_template):
         """Generates the stored annex title using the ConfigurablePODTemplate.store_as_annex_title_expr.
@@ -1465,8 +1572,8 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
             empty_expr_is_true=False)
         return evaluatedExpr or pod_template.Title()
 
-    def _sendPodTemplate(self, rendered_template):
-        '''Sends, by email, a p_rendered_template.'''
+    def _sendPodTemplate(self, documents):
+        '''Sends, by email, generated p_documents (list of (annex or None, filename, data)).'''
         # Preamble: ensure that the mailingList is really active.
         mailinglist_name = safe_unicode(self.request.get('mailinglist_name'))
         pod_template = self.get_pod_template(self.request.get('template_uid'))
@@ -1484,19 +1591,19 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
             recipients = extract_recipients(self.context, values)
         if not recipients:
             raise Exception(self.MAILINGLIST_NO_RECIPIENTS)
-        self._sendToRecipients(recipients, pod_template, rendered_template)
+        self._sendToRecipients(recipients, pod_template, documents)
 
-    def _sendToRecipients(self, recipients, pod_template, rendered_template):
-        '''Send given p_rendered_template of p_pod_template to p_recipients.
+    def _sendToRecipients(self, recipients, pod_template, documents):
+        '''Send given generated p_documents (list of (annex or None, filename, data))
+           of p_pod_template to p_recipients.
            This is extracted so it can be called from other places than self._sendPodTemplate.'''
-        # Send the mail with the document as attachment
-        docName = self._get_filename()
+        # Send the mail with the documents as attachments
         # generate event name depending on obj type
         eventName = self.context.__class__.__name__ == 'Meeting' and 'podMeetingByMail' or 'podItemByMail'
         sendMail(recipients,
                  self.context,
                  eventName,
-                 attachments=[(docName, rendered_template)],
+                 attachments=[(filename, data) for annex, filename, data in documents],
                  mapping={'podTemplateTitle': pod_template.Title()})
         # Return to the referer page.
         msg = translate('pt_mailing_sent',

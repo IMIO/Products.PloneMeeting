@@ -2,7 +2,7 @@ from setuptools import find_packages
 from setuptools import setup
 
 
-version = '4.2.29rc19.dev0'
+version = '4.2.29rc20.dev0'
 
 setup(name='Products.PloneMeeting',
       version=version,
@@ -53,6 +53,8 @@ setup(name='Products.PloneMeeting',
           'setuptools',
           'Plone',
           'Pillow',
+          'PyPDF2',
+          'six',
           'collective.behavior.internalnumber',
           'collective.ckeditor',
           'collective.contact.plonegroup',

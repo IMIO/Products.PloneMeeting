@@ -11,6 +11,7 @@ from Products.Archetypes.event import ObjectEditedEvent
 from Products.CMFCore.permissions import ModifyPortalContent
 from Products.CMFCore.permissions import View
 from Products.PloneMeeting.profiles import MeetingConfigDescriptor
+from Products.PloneMeeting.utils import cleanMemoize
 from zope.component import getAdapter
 from zope.event import notify
 
@@ -446,6 +447,92 @@ class PloneMeetingTestingHelpers(object):
         if original_member_id:
             self.changeUser(original_member_id)
         return pod_template, annex_type, item
+
+    def _setup_esign(self):
+        """Setup for imio.esign tests."""
+        cfg = self.meetingConfig
+        cfg.setAnnexRestrictShownAndEditableAttributes(('signed_edit', ))
+        # setup signers
+        person1 = self.portal.contacts.person1
+        person1.userid = "pmReviewer1"
+        person1.reindexObject(idxs=['userid'])
+        held_pos1 = person1.held_pos1
+        held_pos1_uid = held_pos1.UID()
+        person2 = self.portal.contacts.person2
+        person2.userid = "pmReviewer2"
+        person2.reindexObject(idxs=['userid'])
+        held_pos2 = person2.held_pos2
+        held_pos2_uid = held_pos2.UID()
+        held_pos1.usages = ['signer']
+        held_pos2.usages = ['signer']
+        # setup certifiedSignatures
+        certified = [
+            {'signatureNumber': '1',
+             'name': '',
+             'function': 'Function1',
+             'held_position': held_pos1_uid,
+             'date_from': '',
+             'date_to': '',
+             },
+            {'signatureNumber': '2',
+             'name': 'Name2',
+             'function': '',
+             'held_position': held_pos2_uid,
+             'date_from': '',
+             'date_to': '',
+             },
+        ]
+        cfg.setCertifiedSignatures(certified)
+        # define correct config
+        default_annex_type = cfg.annexes_types.item_annexes.get('financial-analysis')
+        default_annex_type.aq_parent.signed_activated = True
+        annex_type = cfg.annexes_types.item_decision_annexes.get('decision-annex')
+        annex_type.to_sign = True
+        annex_type_uid = annex_type.UID()
+        pod_template = cfg.podtemplates.itemTemplate
+        pod_template.pod_formats = [u'odt', u'pdf']
+        pod_template_uid = pod_template.UID()
+        pod_template.store_as_annex = annex_type_uid
+        pod_template.esign_signers_expr = "python: utils.get_item_esign_signatories(context)"
+        self.request.form['template_uid'] = unicode(pod_template_uid)
+        self.request.form['output_format'] = u'odt'
+
+        # create meeting with items
+        self.changeUser('pmManager')
+        meeting = self._createMeetingWithItems()
+        item = meeting.get_items(ordered=True)[0]
+        return cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2
+
+    def _setup_template_annex(self):
+        """Create an ODS POD template, without odt_file, using the annex of type
+           "item-annex" as template and an item created by pmCreator1,
+           see tests/template_annex.ods."""
+        cfg = self.meetingConfig
+        annex_type = cfg.annexes_types.item_annexes.get('item-annex')
+        original_member_id = self.member.getId()
+        # POD templates may only be created by a Zope admin
+        self.changeUser('admin')
+        pod_template = self.create(
+            'ConfigurablePODTemplate',
+            title='Template annex',
+            tal_condition=u'',
+            pod_formats=['ods'],
+            pod_portal_types=[cfg.getItemTypeName()],
+            template_annex_type=annex_type.UID(),
+            template_annex_data_expr=u"python: {"
+            u"'title': context.Title(), "
+            u"'city': u'Charleroi', "
+            u"'signature_1': portal.contacts.person1.signature, "
+            u"'signature_2': None}")
+        self.changeUser('pmCreator1')
+        item = self.create('MeetingItem', title='Item title')
+        if original_member_id:
+            self.changeUser(original_member_id)
+        return pod_template, annex_type, item
+
+    def _clean_categorized_elements_cache(self):
+        """Annexes returned by get_categorized_elements are cached in the request."""
+        cleanMemoize(self.portal, prefixes=["collective.iconifiedcategory.get_categorized_elements"])
 
     def _setupItemWithAdvice(self):
         """Create an item and adds an advice to it."""

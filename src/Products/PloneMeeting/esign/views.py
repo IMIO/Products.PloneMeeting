@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 
-from imio.esign import manage_session_perm
 from imio.esign.browser.actions import RecreateSessionFormView
 from imio.esign.browser.actions import RecreateSessionView
 from imio.esign.browser.views import ExternalSessionCreateView
@@ -15,10 +14,10 @@ from Products.CMFPlone.utils import safe_unicode
 from Products.PloneMeeting.config import ESIGNWATCHERS_GROUP_SUFFIX
 from Products.PloneMeeting.config import MEETINGMANAGERS_GROUP_SUFFIX
 from Products.PloneMeeting.esign.utils import esign_access_groups
+from Products.PloneMeeting.esign.utils import may_manage_session
 from Products.PloneMeeting.esign.utils import user_is_signer
+from Products.PloneMeeting.utils import escape
 from zope.i18n import translate
-
-import html
 
 
 class PMSessionsListingView(SessionsListingView):
@@ -87,25 +86,31 @@ class PMSessionsListingView(SessionsListingView):
 
 class PMSessionFilesView(SessionFilesView):
 
-    def _get_item_reference(self, item):
-        """Display the item reference the same way it is displayed on the item view.
-           Item reference is not considered private so we do not check isPrivacyViewable."""
-        if not item.adapted().show_item_reference():
+    def _get_item_static_infos(self, item):
+        """Display the item labels and item reference using the @@static-infos view,
+           the same way it is displayed in the dashboards.
+           Labels are displayed if enabled and item is privacy viewable.
+           Item reference is displayed when it is displayed on the item view, it is not
+           considered private so we do not check isPrivacyViewable."""
+        tool = api.portal.get_tool('portal_plonemeeting')
+        cfg = tool.getMeetingConfig(item)
+        visible_columns = []
+        if 'labels' in cfg.getUsedItemAttributes() and item.adapted().isPrivacyViewable():
+            visible_columns.append('static_labels')
+        if item.adapted().show_item_reference():
+            visible_columns.append('static_item_reference')
+        if not visible_columns:
             return u""
-        item_reference = item.getItemReference()
-        if not item_reference:
-            return u""
-        return u"<span class='discreet itemReference'>{0}</span>".format(
-            html.escape(safe_unicode(item_reference)))
+        return item.restrictedTraverse('@@static-infos')(visibleColumns=visible_columns)
 
     def get_file_link(self, ctx, obj):
         if ctx.getTagName() == 'MeetingItem':
             pretty_link = ctx.getPrettyLink(
                 contentValue=ctx.Title(withItemNumber=True, withMeetingDate=True))
-            item_reference = self._get_item_reference(ctx)
+            item_infos = self._get_item_static_infos(ctx)
 
         elif ctx.getTagName() == 'Meeting':
-            item_reference = u""
+            item_infos = u""
             pretty_link = ctx.get_pretty_link(
                 prefixed=True, short=False, showContentIcon=True)
 
@@ -129,39 +134,44 @@ class PMSessionFilesView(SessionFilesView):
 
         descr = self._get_file_link_descr(ctx, obj)
 
-        # span.itemReference is displayed as block, no need for a <br>
-        return pretty_link + (item_reference or u"<br>") + u"<span class='file_link_file'>➔ " + \
-            IPrettyLink(obj).getLink() + signed_info + more_infos_link + "</span>" + descr
+        # same translation as the "Actions" column header of the sessions table
+        actions_label = u"&nbsp;{0}:".format(translate("Actions", domain="imio.esign", context=self.request))
+
+        # static infos are displayed as block, no need for a <br>
+        return pretty_link + (item_infos or u"<br>") + u"<span class='file_link_file'>➔ " + \
+            IPrettyLink(obj).getLink() + signed_info + actions_label + more_infos_link + \
+            self._get_remove_from_session_link(obj) + "</span>" + descr
+
+    def _get_remove_from_session_link(self, obj):
+        """The "remove_item_from_esign_session" action displayed in the annex actions panel,
+           listActionInfos only returns it when visible, allowed and available.
+           Same CSS class as in the actions panel so it is confirmed, see plonemeeting.js."""
+        actions = api.portal.get_tool('portal_actions').listActionInfos(
+            action_chain='object_buttons/remove_item_from_esign_session', object=obj)
+        if not actions:
+            return u""
+        # title is escaped, the translation may contain a "'"
+        return u"&nbsp;<a class='apButtonAction_form_remove_item_from_esign_session' href='{0}'>" \
+            u"<img style='vertical-align: middle;' width='16px' height='16px' src='{1}' title='{2}' /></a>".format(
+            actions[0]['url'],
+            actions[0]['icon'],
+            escape(translate(actions[0]['title'], domain='imio.esign', context=self.request)))
 
 
 class PMSessionDeleteView(SessionDeleteView):
     """ """
 
-    def __init__(self, context, request):
-        super(PMSessionDeleteView, self).__init__(context, request)
-        self.context = context
-        self.request = request
-        self.tool = api.portal.get_tool('portal_plonemeeting')
-
     def may_delete_session(self):
-        """Check if the user may delete sessions, check on self.tool as
-           MeetingManagers are MeetingManagers on the tool."""
-        return api.user.has_permission(manage_session_perm, obj=self.tool)
+        """Check if the user may delete sessions, see may_manage_session."""
+        return may_manage_session(self.request.get("esign_session_id"))
 
 
 class PMExternalSessionCreateView(ExternalSessionCreateView):
     """ """
 
-    def __init__(self, context, request):
-        super(PMExternalSessionCreateView, self).__init__(context, request)
-        self.context = context
-        self.request = request
-        self.tool = api.portal.get_tool('portal_plonemeeting')
-
     def may_create_external_sessions(self):
-        """Check if the user may create external sessions.
-           Must be MeetingManager on tool."""
-        return api.user.has_permission(manage_session_perm, obj=self.tool)
+        """Check if the user may create external sessions, see may_manage_session."""
+        return may_manage_session(self.request.get("session_id"))
 
     def get_container_title(self, container):
         """Title of the item or meeting holding a file in error, displayed when the session
@@ -174,7 +184,8 @@ class PMExternalSessionCreateView(ExternalSessionCreateView):
                 withItemReference=container.adapted().show_item_reference(),
                 withMeetingDate=True))
         elif tag_name == 'Meeting':
-            return self.tool.format_date(container.date, with_hour=True, prefixed=True, short=False)
+            tool = api.portal.get_tool('portal_plonemeeting')
+            return tool.format_date(container.date, with_hour=True, prefixed=True, short=False)
         return super(PMExternalSessionCreateView, self).get_container_title(container)
 
 
@@ -184,10 +195,7 @@ class PMRecreateSessionView(RecreateSessionView):
     def may_recreate_session(self, state=None):
         if state in self.NON_RECREATABLE_STATES:
             return False
-        # permission is given to MeetingManager
-        # check if user MeetingManager on portal_plonemeeting
-        tool = api.portal.get_tool('portal_plonemeeting')
-        return api.user.has_permission(manage_session_perm, obj=tool)
+        return may_manage_session(self.request.form.get("esign_session_id"))
 
     def get_new_session_title(self, old, old_session_id):
         """Replace last part after "Session " by {sign_id} so it can be
@@ -204,7 +212,13 @@ class PMRecreateSessionFormView(RecreateSessionFormView):
     def may_recreate_session(self, state=None):
         if state in self.NON_RECREATABLE_STATES:
             return False
-        # permission is given to MeetingManager
-        # check if user MeetingManager on portal_plonemeeting
-        tool = api.portal.get_tool('portal_plonemeeting')
-        return api.user.has_permission(manage_session_perm, obj=tool)
+        return may_manage_session(self.request.form.get("esign_session_id"))
+
+    def get_file_link(self, ctx, obj):
+        """Display the item reference in the item pretty link."""
+        ctx_link = IPrettyLink(ctx)
+        if ctx.getTagName() == 'MeetingItem':
+            ctx_link.contentValue = ctx.Title(withItemReference=True)
+        obj_link = IPrettyLink(obj)
+        ctx_link.target = obj_link.target = "_blank"
+        return ctx_link.getLink() + " / " + obj_link.getLink() + self._get_file_link_descr(ctx, obj)

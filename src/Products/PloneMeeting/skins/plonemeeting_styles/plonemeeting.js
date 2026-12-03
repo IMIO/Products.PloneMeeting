@@ -617,6 +617,20 @@ function synchronizeMeetingFaceteds(infos) {
 // event subscriber when a element is delete in a dashboard, refresh numberOfItems if we are on a meeting
 $(document).on('ap_delete_givenuid', refreshAfterDelete);
 
+// confirm before removing an annex from its esign session, in the annex actions panel
+// and in the @@parapheo Files column, links are loaded with ajax so the event is delegated,
+// the message is prefixed with the action title (title of the icon)
+$(document).on('click', 'a.apButtonAction_form_remove_item_from_esign_session', function(event) {
+  var msg = window.eval('are_you_sure');
+  var title = $(this).find('img').attr('title');
+  if (title) {
+    msg = title + ': ' + msg;
+  }
+  if (!confirm(msg)) {
+    event.preventDefault();
+  }
+});
+
 function updateNumberOfItems() {
   // update the number of items displayed on the meeting_view when
   // items have been presented/removed of the meeting
