@@ -10,6 +10,7 @@ from appy.pod.actions import EvaluationError
 from collective.contact.plonegroup.utils import get_own_organization
 from collective.documentgenerator.interfaces import IGenerablePODTemplates
 from collective.eeafaceted.dashboard.interfaces import IDashboardGenerablePODTemplates
+from collective.iconifiedcategory.behaviors.iconifiedcategorization import IconifiedCategorization
 from collective.iconifiedcategory.utils import calculate_category_id
 from copy import deepcopy
 from datetime import datetime
@@ -1197,6 +1198,63 @@ class testViews(PloneMeetingTestCase):
         # no more annex to use as template
         self._clean_categorized_elements_cache()
         self.assertFalse(pod_template.can_be_generated(item))
+
+    def test_pm_StoreTemplateAnnexAnnexTypeDefaultValues(self):
+        """When stored as annex, an annex used as template gets the default values
+           of the store_as_annex annex type, even of another group, they are computed
+           as the IconifiedCategorization.content_category setter does not apply
+           the default values of an annex type of another group."""
+        cfg = self.meetingConfig
+        pod_template, annex_type, item = self._setup_template_annex()
+        # generate a PDF, an ODS may not be printed (to_print is None)
+        pod_template.pod_formats = ['pdf']
+        # store as a decision annex type of which every default value is True
+        decision_annex_type = cfg.annexes_types.item_decision_annexes.get(self.annexFileTypeDecision)
+        decision_annex_type_id = calculate_category_id(decision_annex_type)
+        pod_template.store_as_annex = decision_annex_type.UID()
+        decision_annexes_group = decision_annex_type.get_category_group()
+        decision_annexes_group.to_be_printed_activated = True
+        decision_annexes_group.confidentiality_activated = True
+        decision_annexes_group.signed_activated = True
+        decision_annexes_group.approved_activated = True
+        decision_annexes_group.publishable_activated = True
+        names = ('to_print', 'confidential', 'to_sign', 'signed', 'to_approve', 'approved', 'publishable')
+        for name in names:
+            setattr(decision_annex_type, name, True)
+
+        def values(annex):
+            return {name: bool(getattr(annex, name)) for name in names}
+
+        self.changeUser('pmCreator1')
+        annex = self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex.ods')
+        self.assertEqual(values(annex), dict.fromkeys(names, False))
+
+        # the annex used as template becomes an annexDecision with every default value
+        # of the decision annex type, also in the annexes infos of the item
+        self._clean_categorized_elements_cache()
+        self.changeUser('pmManager')
+        self.request.set('store_as_annex', '1')
+        self.request.set('HTTP_REFERER', item.absolute_url())
+        item.restrictedTraverse('@@document-generation')(pod_template.UID(), 'pdf')
+        self.assertEqual(annex.portal_type, 'annexDecision')
+        self.assertEqual(annex.content_category, decision_annex_type_id)
+        self.assertEqual(annex.file.contentType, 'application/pdf')
+        self.assertEqual(values(annex), dict.fromkeys(names, True))
+        annex_infos = item.categorized_elements[annex.UID()]
+        self.assertEqual({name: annex_infos[name] for name in names}, dict.fromkeys(names, True))
+
+        # the IconifiedCategorization.content_category setter would not apply them, it looks
+        # for the current and the new annex types in the group of the annex portal_type,
+        # whether portal_type is changed to annexDecision before or after
+        self.changeUser('pmCreator1')
+        for portal_type_changed_before in (True, False):
+            other_annex = self.addAnnex(item, annexType='item-annex', annexFile=u'template_annex.ods')
+            if portal_type_changed_before:
+                other_annex.portal_type = 'annexDecision'
+            IconifiedCategorization(other_annex).content_category = decision_annex_type_id
+            other_annex.portal_type = 'annexDecision'
+            self.assertEqual(other_annex.content_category, decision_annex_type_id)
+            self.assertEqual(values(other_annex), dict.fromkeys(names, False))
 
     def test_pm_ItemMoreInfos(self):
         '''Test the @@item-more-infos view, especially getItemsListVisibleFields
