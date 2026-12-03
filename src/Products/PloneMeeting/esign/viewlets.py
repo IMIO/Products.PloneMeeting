@@ -64,3 +64,8 @@ class PMAcroformErrorsViewlet(AcroformErrorsViewlet):
     """Acroform tags errors only shown to users able to see the esign session info viewlet."""
 
     session_info_viewlet_class = PMItemSessionInfoViewlet
+
+    def file_url(self, obj):
+        """Link to the annexes tab of the element the annex is stored in,
+           where the annex can be fixed."""
+        return "{0}/@@categorized-annexes".format(obj.aq_inner.aq_parent.absolute_url())

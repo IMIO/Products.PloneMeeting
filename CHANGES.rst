@@ -161,6 +161,10 @@ Changelog
   This action asks for a confirmation (`are_you_sure`), in the `@@parapheo`
   Files column and in the annex actions panel, see `plonemeeting.js`.
   [gbastien]
+- In the `esign-acroform-errors` viewlet, a file in error links to the annexes tab
+  (`@@categorized-annexes`) of its item or meeting instead of the annex view,
+  see `PMAcroformErrorsViewlet.file_url`.
+  [gbastien]
 
 
 4.2.29rc19 (2026-11-26)
