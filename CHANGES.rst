@@ -242,6 +242,12 @@ Changelog
   `only_for_meeting_managers` of the `AnnexSubTypeDescriptor` on the created subtype
   (`only_for_meeting_managers` of the annex type was set again instead).
   [gbastien]
+- When storing as annex, an annex used as template (`ConfigurablePODTemplate.template_annex_type`)
+  gets every default value of the `store_as_annex` annex type (`to_sign`, `signed`, `to_approve`,
+  `approved` and `publishable`, not only `to_print` and `confidential`), even when this annex type
+  is in another group (an annex becoming a decision annex), what the `IconifiedCategorization.content_category`
+  setter does not manage, see `PMDocumentGenerationView._store_pod_template_as_annex`.
+  [gbastien]
 
 4.2.28.24 (2026-09-30)
 ----------------------
