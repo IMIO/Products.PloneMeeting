@@ -3258,7 +3258,8 @@ ContainedAnnexesToSignVocabularyFactory = ContainedAnnexesToSignVocabulary()
 
 
 class EveryContainedAnnexesToSignVocabulary(object):
-    """ """
+    """Annexes to sign of the items selected in the batch action, under the
+       item title with its number and reference."""
     implements(IVocabularyFactory)
 
     def __call__(self, context):
@@ -3270,7 +3271,8 @@ class EveryContainedAnnexesToSignVocabulary(object):
                 item,
                 u"Products.PloneMeeting.vocabularies.contained_annexes_to_sign_vocabulary",
                 token_value="UID",
-                include_parent_title=True)
+                include_parent_title=True,
+                title_kwargs={'withItemNumber': True, 'withItemReference': True})
             terms += vocab._terms
         return SimpleVocabulary(terms)
 

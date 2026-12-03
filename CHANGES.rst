@@ -147,6 +147,11 @@ Changelog
   is in another group (an annex becoming a decision annex), what the `IconifiedCategorization.content_category`
   setter does not manage, see `PMDocumentGenerationView._store_pod_template_as_annex`.
   [gbastien]
+- In the store as annex batch action, the item title displayed above its annexes
+  to add to the esign session includes the item reference,
+  see `EveryContainedAnnexesToSignVocabulary`.  In forms (batch actions, ...),
+  the annex displayed under its item title is in bold.
+  [gbastien]
 
 
 4.2.29rc19 (2026-11-26)

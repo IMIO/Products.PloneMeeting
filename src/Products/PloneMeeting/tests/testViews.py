@@ -4985,7 +4985,13 @@ class testViews(PloneMeetingTestCase):
         self.request.form['form.widgets.add_to_sign_session'] = ['selected']
         self.request.form['form.widgets.store_generated_document'] = ['1']
         self.request.form['form.widgets.annexes'] = [annex_pdf.UID()]
+        item.setItemReference('Ref. 1')
         form.update()
+        # annexes are listed under the item title with its number and reference
+        term = form.widgets['annexes'].terms.getTermByToken(annex_pdf.UID())
+        self.assertTrue(term.title.startswith(
+            u'<span class="contained_annex_parent_title">{0}. [Ref. 1] {1}</span><br>'.format(
+                item.getItemNumber(for_display=True), item.Title())))
         session_annot = get_session_annotation()
         self.assertFalse(session_annot['sessions'])
         self.assertFalse(session_annot['c_uids'])

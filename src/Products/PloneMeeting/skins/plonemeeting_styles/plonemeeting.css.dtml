@@ -2711,6 +2711,10 @@ div#session-info span {
 div#formfield-form-widgets-add_to_sign_session:has(.hide-content) {
     display: none;
 }
+/* annex displayed under its item title in forms like the store as annex batch action */
+#content span.label span.contained_annex_parent_title ~ span.contained_annex_title {
+    font-weight: bold;
+}
 
 .titleVisualPadding {
     padding-left: 22px;
