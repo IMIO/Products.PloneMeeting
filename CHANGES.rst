@@ -155,6 +155,12 @@ Changelog
 - The esign recreate session form displays the item reference in the item
   pretty link, see `PMRecreateSessionFormView.get_file_link`.
   [gbastien]
+- In the `@@parapheo` Files column, the `remove_item_from_esign_session` action
+  of the annex actions panel is displayed next to the annex details, after an
+  `Actions:` label and the `More infos` link, see `PMSessionFilesView._get_remove_from_session_link`.
+  This action asks for a confirmation (`are_you_sure`), in the `@@parapheo`
+  Files column and in the annex actions panel, see `plonemeeting.js`.
+  [gbastien]
 
 
 4.2.29rc19 (2026-11-26)

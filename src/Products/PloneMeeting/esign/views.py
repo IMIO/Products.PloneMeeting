@@ -15,6 +15,7 @@ from Products.PloneMeeting.config import MEETINGMANAGERS_GROUP_SUFFIX
 from Products.PloneMeeting.esign.utils import esign_access_groups
 from Products.PloneMeeting.esign.utils import may_manage_session
 from Products.PloneMeeting.esign.utils import user_is_signer
+from Products.PloneMeeting.utils import escape
 from zope.i18n import translate
 
 
@@ -132,9 +133,28 @@ class PMSessionFilesView(SessionFilesView):
 
         descr = self._get_file_link_descr(ctx, obj)
 
+        # same translation as the "Actions" column header of the sessions table
+        actions_label = u"&nbsp;{0}:".format(translate("Actions", domain="imio.esign", context=self.request))
+
         # static infos are displayed as block, no need for a <br>
         return pretty_link + (item_infos or u"<br>") + u"<span class='file_link_file'>➔ " + \
-            IPrettyLink(obj).getLink() + signed_info + more_infos_link + "</span>" + descr
+            IPrettyLink(obj).getLink() + signed_info + actions_label + more_infos_link + \
+            self._get_remove_from_session_link(obj) + "</span>" + descr
+
+    def _get_remove_from_session_link(self, obj):
+        """The "remove_item_from_esign_session" action displayed in the annex actions panel,
+           listActionInfos only returns it when visible, allowed and available.
+           Same CSS class as in the actions panel so it is confirmed, see plonemeeting.js."""
+        actions = api.portal.get_tool('portal_actions').listActionInfos(
+            action_chain='object_buttons/remove_item_from_esign_session', object=obj)
+        if not actions:
+            return u""
+        # title is escaped, the translation may contain a "'"
+        return u"&nbsp;<a class='apButtonAction_form_remove_item_from_esign_session' href='{0}'>" \
+            u"<img style='vertical-align: middle;' width='16px' height='16px' src='{1}' title='{2}' /></a>".format(
+            actions[0]['url'],
+            actions[0]['icon'],
+            escape(translate(actions[0]['title'], domain='imio.esign', context=self.request)))
 
 
 class PMSessionDeleteView(SessionDeleteView):

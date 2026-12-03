@@ -52,6 +52,7 @@ from Products.PloneMeeting.config import ESIGNWATCHERS_GROUP_SUFFIX
 from Products.PloneMeeting.config import ITEM_DEFAULT_TEMPLATE_ID
 from Products.PloneMeeting.config import ITEM_SCAN_ID_NAME
 from Products.PloneMeeting.config import NO_COMMITTEE
+from Products.PloneMeeting.config import WriteMarginalNotes
 from Products.PloneMeeting.content.meeting import PLACE_OTHER
 from Products.PloneMeeting.esign.utils import _add_annexes_to_sign_session
 from Products.PloneMeeting.esign.utils import get_item_esign_signatories
@@ -4888,6 +4889,27 @@ class testViews(PloneMeetingTestCase):
         # not displayed when labels are not enabled
         self._enableField('labels', enable=False)
         self.assertNotIn("labeling-viewlet", view(0))
+        # the "remove_item_from_esign_session" action of the annex actions panel is displayed
+        # next to the annex details, only when visible (esign enabled) and allowed,
+        # with the CSS class of the actions panel so it is confirmed
+        remove_url = u"<a class='apButtonAction_form_remove_item_from_esign_session' " \
+            u"href='{0}/@@remove-item-from-esign-session'>".format(stored_annex.absolute_url())
+        self.assertIn(remove_url, view(0))
+        set_esign_registry_enabled(False)
+        self.assertNotIn(remove_url, view(0))
+        set_esign_registry_enabled(True)
+        result = view(0)
+        self.assertIn(remove_url, result)
+        # displayed after "Actions:" and the "More infos" link
+        actions_index = result.index(u"&nbsp;Actions:")
+        self.assertTrue(
+            actions_index <
+            result.index("{0}/@@categorized-annexes".format(item.absolute_url()), actions_index) <
+            result.index(remove_url, actions_index))
+        self.changeUser('pmReviewer1')
+        self.assertFalse(self.hasPermission(WriteMarginalNotes, stored_annex))
+        self.assertNotIn(remove_url, view(0))
+        self.changeUser('pmManager')
         # delete annex, session size is correct
         # depending on version of soffice, initial size of generated pod template can be different
         initial_size = get_session_annotation()['sessions'][0]['size']
