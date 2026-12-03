@@ -5037,6 +5037,11 @@ class testViews(PloneMeetingTestCase):
         self.changeUser('pmCreator1')
         self.assertRaises(Unauthorized, view)
         self.changeUser('pmManager')
+        # the recreate form displays the item reference in the item pretty link
+        form = self.portal.restrictedTraverse('@@esign-session-recreate-form')
+        item.setItemReference('Ref. 1')
+        self.assertIn(u'[Ref. 1] {0}'.format(item.Title()),
+                      form.get_file_link(item, get_annexes(item)[0]))
         # let one files in old session
         old_files_uids = [f["uid"] for f in session0["files"][:-1]]
         self.request.form["file_uids"] = json.dumps(old_files_uids)

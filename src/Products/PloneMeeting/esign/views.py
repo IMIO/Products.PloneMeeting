@@ -177,3 +177,12 @@ class PMRecreateSessionFormView(RecreateSessionFormView):
         if state in self.NON_RECREATABLE_STATES:
             return False
         return may_manage_session(self.request.form.get("esign_session_id"))
+
+    def get_file_link(self, ctx, obj):
+        """Display the item reference in the item pretty link."""
+        ctx_link = IPrettyLink(ctx)
+        if ctx.getTagName() == 'MeetingItem':
+            ctx_link.contentValue = ctx.Title(withItemReference=True)
+        obj_link = IPrettyLink(obj)
+        ctx_link.target = obj_link.target = "_blank"
+        return ctx_link.getLink() + " / " + obj_link.getLink() + self._get_file_link_descr(ctx, obj)

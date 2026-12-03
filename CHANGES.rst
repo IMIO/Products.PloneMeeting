@@ -152,6 +152,9 @@ Changelog
   see `EveryContainedAnnexesToSignVocabulary`.  In forms (batch actions, ...),
   the annex displayed under its item title is in bold.
   [gbastien]
+- The esign recreate session form displays the item reference in the item
+  pretty link, see `PMRecreateSessionFormView.get_file_link`.
+  [gbastien]
 
 
 4.2.29rc19 (2026-11-26)
