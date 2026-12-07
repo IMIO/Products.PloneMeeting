@@ -5,6 +5,19 @@ Changelog
 4.2.29rc20 (unreleased)
 -----------------------
 
+- A MeetingManager may not delete an esign session live in Paraphéo
+  (`sent`, `to_sign`, `signed` or `returned`) nor remove an annex or an item
+  from it anymore, only a `Manager` may, see `imio.esign.utils.may_remove_session_files`.
+  An annex in such a session may not be deleted, except by a `Manager`
+  (it was only checked for state `to_sign` and also for a `Manager`),
+  removed `adapters.ESIGN_SESSION_STATES_PREVENTING_ANNEX_DELETION` (#PM-4362).
+  [gbastien]
+- An annex in an esign session live in Paraphéo may not be edited anymore,
+  except by a `Manager`, like it may not be deleted: the edit action is not displayed
+  (`AnnexActionsPanelView.mayEdit`) and the edit form raises `Unauthorized`
+  (new `browser.annexes.AnnexEdit`), see new helper `esign.utils.may_change_annex_in_esign_session`
+  also used by `AnnexContentDeletableAdapter.mayDelete` (#PM-4362).
+  [gbastien]
 - Unconfigure the `plone.app.linkintegrity` subscribers updating references to
   linked elements each time an `Archetypes` element is created, copied or modified
   (see `linkintegrity.zcml`), as link integrity is disabled globally. It parsed
