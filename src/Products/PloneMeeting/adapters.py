@@ -24,6 +24,7 @@ from eea.facetednavigation.widgets.resultsperpage.widget import Widget as Result
 from eea.facetednavigation.widgets.storage import Criterion
 from imio.actionspanel.adapters import ContentDeletableAdapter as APContentDeletableAdapter
 from imio.annex.adapters import AnnexPrettyLinkAdapter
+from imio.esign.utils import LIVE_SESSION_STATES
 from imio.helpers import EMPTY_STRING
 from imio.helpers.adapters import MissingTerms
 from imio.helpers.cache import get_cachekey_volatile
@@ -87,10 +88,8 @@ import logging
 
 logger = logging.getLogger('PloneMeeting')
 CAN_NOT_DELETE_MEETING_ERROR = "This meeting can not be deleted because it contains items!"
-CAN_NOT_DELETE_ANNEX_IN_ESIGN_SESSION_ERROR = "This annex can not be deleted because it is in an e-sign session that is to sign!"
-# esign session states in which an annex may not be deleted
-# to avoid de-synchronization between local and distant session files
-ESIGN_SESSION_STATES_PREVENTING_ANNEX_DELETION = ("to_sign", )
+CAN_NOT_DELETE_ANNEX_IN_ESIGN_SESSION_ERROR = \
+    "This annex can not be deleted because it is in an e-sign session that may still be signed!"
 
 
 # this catalog query will find nothing, used in CompoundCriterion adapters when necessary
@@ -130,12 +129,11 @@ class AnnexContentDeletableAdapter(APContentDeletableAdapter):
         session_id = annot["uids"].get(self.context.UID())
         if session_id is None or session_id not in annot["sessions"]:
             return False
-        return annot["sessions"][session_id].get("state") in \
-            ESIGN_SESSION_STATES_PREVENTING_ANNEX_DELETION
+        return annot["sessions"][session_id].get("state") in LIVE_SESSION_STATES
 
     def mayDelete(self, initiator=None, **kwargs):
         '''See docstring in interfaces.py.'''
-        # an annex in an esign session that is "to_sign" may not be deleted
+        # an annex in an esign session that is live in Paraphéo may not be deleted
         # this would de-synchronize local and distant session files
         if self._is_in_esign_session_preventing_deletion():
             return No(CAN_NOT_DELETE_ANNEX_IN_ESIGN_SESSION_ERROR)

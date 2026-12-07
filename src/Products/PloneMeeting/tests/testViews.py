@@ -24,6 +24,7 @@ from imio.esign.config import set_esign_registry_enforce_signers_order
 from imio.esign.config import set_esign_registry_seal_code
 from imio.esign.config import set_esign_registry_signers_order
 from imio.esign.utils import get_session_annotation
+from imio.esign.utils import LIVE_SESSION_STATES
 from imio.esign.utils import remove_files_from_session
 from imio.helpers.cache import cleanRamCacheFor
 from imio.helpers.content import get_vocab
@@ -4915,13 +4916,15 @@ class testViews(PloneMeetingTestCase):
         initial_size = get_session_annotation()['sessions'][0]['size']
         self.deleteAsManager(annex2.UID())
         self.assertEqual(get_session_annotation()['sessions'][0]['size'], initial_size - 6851)
-        # an annex in a "to_sign" session may not be deleted, even by a Manager
+        # an annex in a session live in Paraphéo may not be deleted, even by a Manager
         # this would de-synchronize local and distant session files
         session = get_session_annotation()['sessions'][0]
         self.assertTrue(stored_annex.UID() in [f['uid'] for f in session['files']])
         self.assertTrue(IContentDeletable(stored_annex).mayDelete())
+        for state in LIVE_SESSION_STATES:
+            session['state'] = state
+            self.assertFalse(IContentDeletable(stored_annex).mayDelete())
         session['state'] = 'to_sign'
-        self.assertFalse(IContentDeletable(stored_annex).mayDelete())
         self.changeUser('admin')
         self.assertFalse(IContentDeletable(stored_annex).mayDelete())
         # trying to overwrite it will display the real reason in the portal message
@@ -5387,6 +5390,47 @@ class testViews(PloneMeetingTestCase):
         # pmManager is MeetingManager of cfg
         self.changeUser('pmManager')
         self.assertEqual(_may_manage(), [True, True, True, True])
+        delete_view()
+        self.assertFalse(session_id in get_session_annotation()['sessions'])
+
+    def test_pm_EsignLiveSessionOnlyRemovableByManager(self):
+        """A session live in Paraphéo may not be deleted and its files may not be removed
+           from it by a MeetingManager, only by a Manager, as this is only done in the application,
+           the files could then be added to another session and be signed twice in Paraphéo."""
+        cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2 = \
+            self._setup_esign()
+        annex = self.addAnnex(item, to_sign=True, annexFile=self.annexFilePDF)
+        session_id, session = _add_annexes_to_sign_session(
+            item, [annex], cfg, pod_template, ISignable(item).get_signers())[0]
+        self.request.form['esign_session_id'] = str(session_id)
+        delete_button = "@@esign-session-delete?esign_session_id={0}".format(session_id)
+        self.changeUser('pmManager')
+        parapheo = self.portal.restrictedTraverse('@@parapheo')
+        delete_view = self.portal.restrictedTraverse('@@esign-session-delete')
+        remove_annex_view = annex.restrictedTraverse('@@remove-item-from-esign-session')
+        remove_item_view = item.restrictedTraverse('@@remove-from-esign-session')
+
+        def _may_remove():
+            return [delete_button in parapheo.render_table(),
+                    remove_annex_view.available(),
+                    remove_item_view.available()]
+
+        # MeetingManager may not when the session is live
+        self.assertEqual(_may_remove(), [True, True, True])
+        for state in LIVE_SESSION_STATES:
+            session['state'] = state
+            self.assertEqual(_may_remove(), [False, False, False])
+        self.assertRaises(Unauthorized, delete_view)
+        self.assertRaises(Unauthorized, remove_annex_view.index)
+        self.assertRaises(Unauthorized, remove_item_view.index)
+        self.assertTrue(session_id in get_session_annotation()['sessions'])
+        # but may once the session is not live anymore
+        session['state'] = 'errored'
+        self.assertEqual(_may_remove(), [True, True, True])
+        # a Manager may when the session is live
+        session['state'] = 'to_sign'
+        self.changeUser('siteadmin')
+        self.assertEqual(_may_remove(), [True, True, True])
         delete_view()
         self.assertFalse(session_id in get_session_annotation()['sessions'])
 
