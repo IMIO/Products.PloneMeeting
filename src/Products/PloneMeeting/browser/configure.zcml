@@ -508,6 +508,13 @@
       class="Products.PloneMeeting.browser.advices.AdviceEdit"
       permission="cmf.ModifyPortalContent" />
 
+    <!-- Override edit form for annex/annexDecision, an annex in a live esign session may only be edited by a Manager -->
+    <browser:page
+      for="imio.annex.content.annex.IAnnex"
+      name="edit"
+      class="Products.PloneMeeting.browser.annexes.AnnexEdit"
+      permission="cmf.ModifyPortalContent" />
+
     <!-- Override content-core view for advice to use itemcontencore.pt instead containercontentcore.pt
          or it breaks when viewing a version preview of a versionned advice -->
     <configure package="plone.dexterity">

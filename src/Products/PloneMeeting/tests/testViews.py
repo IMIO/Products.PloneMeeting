@@ -4916,7 +4916,7 @@ class testViews(PloneMeetingTestCase):
         initial_size = get_session_annotation()['sessions'][0]['size']
         self.deleteAsManager(annex2.UID())
         self.assertEqual(get_session_annotation()['sessions'][0]['size'], initial_size - 6851)
-        # an annex in a session live in Paraphéo may not be deleted, even by a Manager
+        # an annex in a session live in Paraphéo may not be deleted, except by a Manager
         # this would de-synchronize local and distant session files
         session = get_session_annotation()['sessions'][0]
         self.assertTrue(stored_annex.UID() in [f['uid'] for f in session['files']])
@@ -4925,8 +4925,9 @@ class testViews(PloneMeetingTestCase):
             session['state'] = state
             self.assertFalse(IContentDeletable(stored_annex).mayDelete())
         session['state'] = 'to_sign'
-        self.changeUser('admin')
-        self.assertFalse(IContentDeletable(stored_annex).mayDelete())
+        self.changeUser('siteadmin')
+        self.assertTrue(IContentDeletable(stored_annex).mayDelete())
+        self.changeUser('pmManager')
         # trying to overwrite it will display the real reason in the portal message
         IStatusMessage(self.request).show()
         data['store_generated_document'] = '2'
@@ -5433,6 +5434,45 @@ class testViews(PloneMeetingTestCase):
         self.assertEqual(_may_remove(), [True, True, True])
         delete_view()
         self.assertFalse(session_id in get_session_annotation()['sessions'])
+
+    def test_pm_EsignAnnexInLiveSessionOnlyEditableByManager(self):
+        """An annex in an esign session that is live in Paraphéo may only be edited
+           by a Manager, like it may only be deleted by a Manager, this would
+           de-synchronize local and distant session files."""
+        cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2 = \
+            self._setup_esign()
+        annex = self.addAnnex(item, to_sign=True, annexFile=self.annexFilePDF)
+        session_id, session = _add_annexes_to_sign_session(
+            item, [annex], cfg, pod_template, ISignable(item).get_signers())[0]
+
+        def _may_edit():
+            # the actions panel caches the current member in the REQUEST
+            self.request.set('imio.actionspanel_member_cachekey', None)
+            may_edit = annex.restrictedTraverse('@@actions_panel').mayEdit()
+            edit_form = annex.restrictedTraverse('@@edit')
+            try:
+                edit_form.update()
+            except Unauthorized:
+                return [may_edit, False]
+            # opening the edit form locks the annex
+            ILockable(annex).clear_locks()
+            return [may_edit, True]
+
+        # MeetingManager
+        self.changeUser('pmManager')
+        self.assertEqual(_may_edit(), [True, True])
+        for state in LIVE_SESSION_STATES:
+            session['state'] = state
+            self.assertEqual(_may_edit(), [False, False])
+        # editable again once the session is not live anymore
+        for state in ('errored', 'refused', 'finalized'):
+            session['state'] = state
+            self.assertEqual(_may_edit(), [True, True])
+        # a Manager may edit it when the session is live
+        self.changeUser('siteadmin')
+        for state in LIVE_SESSION_STATES:
+            session['state'] = state
+            self.assertEqual(_may_edit(), [True, True])
 
     def test_pm_EsignSignersVocabulary(self):
         """The imio.esign.signers vocabulary is overrided and lists every

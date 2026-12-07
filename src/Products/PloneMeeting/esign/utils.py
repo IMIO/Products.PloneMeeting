@@ -9,6 +9,7 @@ from imio.esign import manage_session_perm
 from imio.esign.adapters import ISignable
 from imio.esign.utils import add_files_to_session
 from imio.esign.utils import get_session_annotation
+from imio.esign.utils import may_remove_session_files
 from imio.helpers.cache import get_current_user_id
 from imio.helpers.utils import is_pdf
 from imio.zamqp.pm.utils import next_scan_id_pm
@@ -21,6 +22,7 @@ from Products.PloneMeeting.config import MEETINGMANAGERS_GROUP_SUFFIX
 from Products.PloneMeeting.config import PMMessageFactory as _
 from Products.PloneMeeting.utils import _base_extra_expr_ctx
 from Products.PloneMeeting.utils import reindex_object
+from zope.annotation import IAnnotations
 from zope.i18n import translate
 
 
@@ -129,6 +131,19 @@ def get_not_finalized_session_id(annex_uid):
     session = annot["sessions"].get(session_id)
     if session is not None and session["state"] != "finalized":
         return session_id
+
+
+def may_change_annex_in_esign_session(annex):
+    """May the current user edit or delete p_annex regarding the esign session it is in?
+       Not when the session is live in Paraphéo as this would de-synchronize local
+       and distant session files, except for a Manager, see imio.esign may_remove_session_files."""
+    # do not use get_session_annotation as it would create
+    # the annotation if it does not exist (write on read)
+    annot = IAnnotations(api.portal.get()).get("imio.esign")
+    if not annot:
+        return True
+    session = annot["sessions"].get(annot["uids"].get(annex.UID()))
+    return session is None or may_remove_session_files(session)
 
 
 def _add_annexes_to_sign_session(

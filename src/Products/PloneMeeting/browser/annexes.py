@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from AccessControl import Unauthorized
 from collective.contact.plonegroup.utils import get_plone_group_id
 from collective.iconifiedcategory.browser.actionview import BaseView as BaseActionView
 from collective.iconifiedcategory.browser.actionview import ConfidentialChangeView
@@ -15,11 +16,13 @@ from collective.iconifiedcategory.utils import get_categorized_elements
 from imio.helpers.cache import get_plone_groups_for_user
 from imio.helpers.content import get_vocab
 from plone import api
+from plone.dexterity.browser.edit import DefaultEditForm
 from plone.memoize import ram
 from Products.PloneMeeting.browser.overrides import BaseActionsPanelView
 from Products.PloneMeeting.config import FACETED_ANNEX_TYPES_CRITERION_ID
 from Products.PloneMeeting.config import FACETED_ANNEXES_CRITERION_ID
 from Products.PloneMeeting.config import PMMessageFactory as _
+from Products.PloneMeeting.esign.utils import may_change_annex_in_esign_session
 from Products.PloneMeeting.utils import get_annexes
 from Products.PloneMeeting.utils import get_annexes_config
 
@@ -48,6 +51,25 @@ class AnnexActionsPanelView(BaseActionsPanelView):
         while parent.__class__.__name__ not in ('MeetingItem', 'Meeting'):
             parent = parent.aq_inner.aq_parent
         return self.tool.isManager(realManagers=True)
+
+    def mayEdit(self):
+        """An annex in an esign session that is live in Paraphéo
+           may only be edited by a Manager."""
+        return may_change_annex_in_esign_session(self.context) and \
+            super(AnnexActionsPanelView, self).mayEdit()
+
+
+class AnnexEdit(DefaultEditForm):
+    """
+        Edit form redefinition to prevent editing an annex that is in an
+        esign session that is live in Paraphéo, this would de-synchronize
+        local and distant session files, except for a Manager.
+    """
+
+    def update(self):
+        if not may_change_annex_in_esign_session(self.context):
+            raise Unauthorized
+        super(AnnexEdit, self).update()
 
 
 class CategorizedAnnexesTable(CategorizedTable):

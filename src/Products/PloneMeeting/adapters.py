@@ -24,7 +24,6 @@ from eea.facetednavigation.widgets.resultsperpage.widget import Widget as Result
 from eea.facetednavigation.widgets.storage import Criterion
 from imio.actionspanel.adapters import ContentDeletableAdapter as APContentDeletableAdapter
 from imio.annex.adapters import AnnexPrettyLinkAdapter
-from imio.esign.utils import LIVE_SESSION_STATES
 from imio.helpers import EMPTY_STRING
 from imio.helpers.adapters import MissingTerms
 from imio.helpers.cache import get_cachekey_volatile
@@ -62,6 +61,7 @@ from Products.PloneMeeting.config import ITEM_NO_PREFERRED_MEETING_VALUE
 from Products.PloneMeeting.config import NOT_GIVEN_ADVICE_VALUE
 from Products.PloneMeeting.config import READER_USECASES
 from Products.PloneMeeting.content.meeting import IMeeting
+from Products.PloneMeeting.esign.utils import may_change_annex_in_esign_session
 from Products.PloneMeeting.interfaces import IMeetingContent
 from Products.PloneMeeting.MeetingConfig import CONFIGGROUPPREFIX
 from Products.PloneMeeting.MeetingConfig import PROPOSINGGROUPPREFIX
@@ -119,23 +119,11 @@ class AnnexContentDeletableAdapter(APContentDeletableAdapter):
             if 'Owner' in member.getRolesInContext(self.context):
                 return True
 
-    def _is_in_esign_session_preventing_deletion(self):
-        """Is the annex in an esign session whose state prevents deletion?"""
-        # do not use imio.esign.utils.get_session_annotation as it would
-        # create the annotation if it does not exist (write on read)
-        annot = IAnnotations(api.portal.get()).get("imio.esign")
-        if not annot:
-            return False
-        session_id = annot["uids"].get(self.context.UID())
-        if session_id is None or session_id not in annot["sessions"]:
-            return False
-        return annot["sessions"][session_id].get("state") in LIVE_SESSION_STATES
-
     def mayDelete(self, initiator=None, **kwargs):
         '''See docstring in interfaces.py.'''
         # an annex in an esign session that is live in Paraphéo may not be deleted
-        # this would de-synchronize local and distant session files
-        if self._is_in_esign_session_preventing_deletion():
+        # this would de-synchronize local and distant session files, except by a Manager
+        if not may_change_annex_in_esign_session(self.context):
             return No(CAN_NOT_DELETE_ANNEX_IN_ESIGN_SESSION_ERROR)
         # check 'Delete objects' permission
         mayDelete = super(AnnexContentDeletableAdapter, self).mayDelete(initiator=initiator)
