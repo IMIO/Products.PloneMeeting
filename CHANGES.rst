@@ -147,6 +147,11 @@ Changelog
   is in another group (an annex becoming a decision annex), what the `IconifiedCategorization.content_category`
   setter does not manage, see `PMDocumentGenerationView._store_pod_template_as_annex`.
   [gbastien]
+- The faceted filter `Annex types` (`c33`) does not display disabled annex types anymore,
+  added parameter `only_enabled=False` to `EveryAnnexTypesVocabulary.__call__`, `True` for
+  `ItemAnnexTypesVocabulary`.  Annex types vocabularies term title is only HTML escaped when
+  `include_icon=True`, a `'` was displayed as `&#x27;`.
+  [gbastien]
 - In the store as annex batch action, the item title displayed above its annexes
   to add to the esign session includes the item reference,
   see `EveryContainedAnnexesToSignVocabulary`.  In forms (batch actions, ...),

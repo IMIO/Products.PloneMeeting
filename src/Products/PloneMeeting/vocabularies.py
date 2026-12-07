@@ -1663,7 +1663,7 @@ class EveryAnnexTypesVocabulary(object):
     """
     implements(IVocabularyFactory)
 
-    def __call__(self, context, filtered_annex_groups=[], include_icon=False):
+    def __call__(self, context, filtered_annex_groups=[], include_icon=False, only_enabled=False):
         tool = api.portal.get_tool('portal_plonemeeting')
         cfg = tool.getMeetingConfig(context)
         res = []
@@ -1676,27 +1676,30 @@ class EveryAnnexTypesVocabulary(object):
             if filtered_annex_groups and annexes_group.getId() not in filtered_annex_groups:
                 continue
             for cat in annexes_group.objectValues():
-                term_title = html.escape(
-                    u'{0} ➔ {1}'.format(
-                        safe_unicode(annexes_group.Title()),
-                        safe_unicode(cat.Title())))
+                if only_enabled and not cat.enabled:
+                    continue
+                term_title = u'{0} ➔ {1}'.format(
+                    safe_unicode(annexes_group.Title()),
+                    safe_unicode(cat.Title()))
+                # title is only escaped when rendered as HTML
                 if include_icon:
                     cat_icon_url = "{0}/{1}".format(portal_url, get_category_icon_url(cat))
                     term_title = u'<img src="{0}" width="16px" ' \
-                        u'height="16px" title="{1}"> {2}'.format(
-                            cat_icon_url, term_title, term_title)
+                        u'height="16px" title="{1}"> {1}'.format(
+                            cat_icon_url, html.escape(term_title))
                 cat_uid = cat.UID()
                 res.append(SimpleTerm(cat_uid, cat_uid, term_title))
                 for subcat in cat.objectValues():
-                    term_title = html.escape(
-                        u'{0} ➔ {1} ➔ {2}'.format(
-                            safe_unicode(annexes_group.Title()),
-                            safe_unicode(cat.Title()),
-                            safe_unicode(subcat.Title())))
+                    if only_enabled and not subcat.enabled:
+                        continue
+                    term_title = u'{0} ➔ {1} ➔ {2}'.format(
+                        safe_unicode(annexes_group.Title()),
+                        safe_unicode(cat.Title()),
+                        safe_unicode(subcat.Title()))
                     if include_icon:
                         term_title = u'<img src="{0}" width="16px" ' \
-                            u'height="16px" title="{1}"> {2}'.format(
-                                cat_icon_url, term_title, term_title)
+                            u'height="16px" title="{1}"> {1}'.format(
+                                cat_icon_url, html.escape(term_title))
                     subcat_uid = subcat.UID()
                     res.append(SimpleTerm(subcat_uid, subcat_uid, term_title))
         return SimpleVocabulary(res)
@@ -1706,15 +1709,18 @@ EveryAnnexTypesVocabularyFactory = EveryAnnexTypesVocabulary()
 
 
 class ItemAnnexTypesVocabulary(EveryAnnexTypesVocabulary):
+    """Used by the "Annex types" faceted filter, only enabled annex types."""
 
     def __call__(self,
                  context,
                  filtered_annex_groups=['item_annexes', 'item_decision_annexes'],
-                 include_icon=False):
+                 include_icon=False,
+                 only_enabled=True):
         return super(ItemAnnexTypesVocabulary, self).__call__(
             context,
             filtered_annex_groups=filtered_annex_groups,
-            include_icon=include_icon)
+            include_icon=include_icon,
+            only_enabled=only_enabled)
 
 
 ItemAnnexTypesVocabularyFactory = ItemAnnexTypesVocabulary()
