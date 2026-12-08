@@ -5,7 +5,18 @@ Changelog
 4.2.21rc10 (unreleased)
 -----------------------
 
-- Nothing changed yet.
+- `ConfigurablePODTemplate.template_annex_data_expr` now receives `view`, the
+  document generation helper view with its `print_...` methods like in POD templates,
+  it is evaluated trusted as it is edited with the POD template file whose statements
+  are not restricted either.  An annex used as template may now render XHTML with the
+  appy `xhtml` function, for example `do cell from+ xhtml(decision)`, only texts marked
+  as XHTML with `xhtml` in `template_annex_data_expr`
+  (`python: {'decision': xhtml(item.getDecision())}`) without options, another text
+  could hold an `<img>` importing a file or URL of the server.  It may also render a
+  text, one paragraph by line, with the appy `text` function, for example
+  `do cell from+ text(address)`, without options as appy does not escape them,
+  see `documentgenerator.annex_template`.
+  [gbastien]
 
 
 4.2.21rc9 (2026-12-08)
@@ -57,24 +68,16 @@ Changelog
   (unless reusable), the `validate_pod_file` invariant of
   `collective.documentgenerator` is overridden in `monkey.py`.
   As this annex is uploaded by users, it is rendered with a context only holding the
-  texts, images and XHTML returned by `template_annex_data_expr`, expressions are evaluated
-  with `RestrictedPython`, other appy functions (`pod`, `image`, ...) and builtins
+  texts and images returned by `template_annex_data_expr`, expressions are evaluated
+  with `RestrictedPython`, other appy functions (`xhtml`, `pod`, ...) and builtins
   (`len`, `range`, ...) are not available.  Images (like `person.signature`) are
   inserted with the appy `document` function, for example in an ODS with
   `do cell from+ document(content=signature, wrapInPara=False)`, it may only insert
-  an image of the data and may not use `at` nor `convertOptions`.
-  XHTML is rendered with the appy `xhtml` function, for example `do cell from+ xhtml(decision)`,
-  only texts marked as XHTML with `xhtml` in `template_annex_data_expr`
-  (`python: {'decision': xhtml(item.getDecision())}`) without options, another text
-  could hold an `<img>` importing a file or URL of the server.  A text is rendered,
-  one paragraph by line, with the appy `text` function, for example
-  `do cell from+ text(address)`, without options as appy does not escape them,
+  an image of the data and may not use `at` nor `convertOptions`,
   see `documentgenerator.annex_template`.
   `template_annex_data_expr` receives the usual names (`_base_extra_expr_ctx`),
-  `pod_template`, `item` or `meeting` depending on the element and `view`, the
-  document generation helper view with its `print_...` methods like in POD templates,
-  it is evaluated trusted as it is edited with the POD template file whose statements
-  are not restricted either, an empty expression means no data, any other result must be a dict.
+  `pod_template` and `item` or `meeting` depending on the element, an empty
+  expression means no data, any other result must be a dict.
   Requires `collective.documentgenerator` with `DocumentGenerationView.get_document_template`,
   `DocumentGenerationView.get_evaluator` and managing POD templates without `odt_file` (3.51+).
   [gbastien]
