@@ -1392,14 +1392,25 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
         """Private method that stores generated p_data as an annex of
            p_annex_portal_type using p_annex_type.  When p_annex is given, it is
            the annex used as template, it is updated: its file is replaced,
-           it becomes an annex of p_annex_type."""
+           it becomes an annex of p_annex_type using its default values."""
         annex_type_group = annex_type.get_category_group()
         attrs = {
             'title': self._get_stored_annex_title(pod_template),
             'file': namedfile.NamedBlobFile(data, filename=safe_unicode(filename)),
             'content_category': collective_iconifiedcategory_safe_utils.calculate_category_id(annex_type),
+            # default values of p_annex_type, set by categorized_content_created on a new annex
+            # but not on an annex used as template.  The IconifiedCategorization.content_category
+            # setter, that applies them when the annex type changes, can not be used: it looks for
+            # the current and the new annex types in the group of the annex portal_type, so it
+            # silently ignores an annex type of another group (an annex used as template becoming
+            # an annexDecision), see test_pm_StoreTemplateAnnexAnnexTypeDefaultValues
             'to_print': annex_type_group.to_be_printed_activated and annex_type.to_print or False,
             'confidential': annex_type_group.confidentiality_activated and annex_type.confidential or False,
+            'to_sign': annex_type_group.signed_activated and annex_type.to_sign or False,
+            'signed': annex_type_group.signed_activated and annex_type.signed or False,
+            'to_approve': annex_type_group.approved_activated and annex_type.to_approve or False,
+            'approved': annex_type_group.approved_activated and annex_type.approved or False,
+            'publishable': annex_type_group.publishable_activated and annex_type.publishable or False,
             'used_pod_template_id': pod_template.getId(),
             # if we find an annex_scan_id in the REQUEST, we use it on the created annex,
             # an annex used as template can not print it as it only uses given data

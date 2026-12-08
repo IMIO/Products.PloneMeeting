@@ -91,6 +91,17 @@ Changelog
   `only_for_meeting_managers` of the `AnnexSubTypeDescriptor` on the created subtype
   (`only_for_meeting_managers` of the annex type was set again instead).
   [gbastien]
+- When storing as annex, an annex used as template (`ConfigurablePODTemplate.template_annex_type`)
+  gets every default value of the `store_as_annex` annex type (`to_sign`, `signed`, `to_approve`,
+  `approved` and `publishable`, not only `to_print` and `confidential`), even when this annex type
+  is in another group (an annex becoming a decision annex), what the `IconifiedCategorization.content_category`
+  setter does not manage, see `PMDocumentGenerationView._store_pod_template_as_annex`.
+  [gbastien]
+- The faceted filter `Annex types` (`c33`) does not display disabled annex types anymore,
+  added parameter `only_enabled=False` to `EveryAnnexTypesVocabulary.__call__`, `True` for
+  `ItemAnnexTypesVocabulary`.  Annex types vocabularies term title is only HTML escaped when
+  `include_icon=True`, a `'` was displayed as `&#x27;`.
+  [gbastien]
 
 
 4.2.21rc8 (2026-11-17)

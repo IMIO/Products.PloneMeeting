@@ -52,7 +52,8 @@ class testToolPloneMeeting(PloneMeetingTestCase):
     def test_pm_VerifyTestFiles(self):
         """
           This test is called by the base TestCase file of the subproduct.
-          We check that every test files in Products.PloneMeeting are also in this sub-product.
+          We check that every test files in Products.PloneMeeting are also in this sub-product,
+          except testMigrations.py that is always ignored and can not exist in a sub-product.
         """
         # list test files from Products.PloneMeeting
         options = self._resultForDoCleanups.options
@@ -89,10 +90,17 @@ class testToolPloneMeeting(PloneMeetingTestCase):
         options.package = saved_package
         options.prefix = saved_prefix
         # now check that every PloneMeeting files are managed by subproduct
-        pm_testfiles = [f.split('/')[-1] for f in pm_files]
+        pm_testfiles = set(f.split('/')[-1] for f in pm_files)
         # there should not be a file in PloneMeeting that is not in this subproduct...
         # a subproduct can ignore some PloneMeeting test files in self.subproductIgnoredTestFiles
-        self.assertSetEqual(set(pm_testfiles), set(subproduct_testfiles + self.subproductIgnoredTestFiles))
+        managed_testfiles = set(subproduct_testfiles + self.subproductIgnoredTestFiles)
+        # testMigrations.py tests PloneMeeting migrations, it can only exist
+        # in Products.PloneMeeting and is always ignored in subproducts
+        if not self.__module__.startswith('Products.PloneMeeting.'):
+            self.assertNotIn('testMigrations.py', subproduct_testfiles)
+        pm_testfiles.discard('testMigrations.py')
+        managed_testfiles.discard('testMigrations.py')
+        self.assertSetEqual(pm_testfiles, managed_testfiles)
 
     def test_pm_ToolView(self):
         '''Access the tool view and just check that it does not fail displaying.'''

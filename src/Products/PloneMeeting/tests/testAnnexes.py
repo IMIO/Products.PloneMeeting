@@ -2149,6 +2149,39 @@ class testAnnexes(PloneMeetingTestCase):
         criteria = handler.criteria()
         self.assertEqual(criteria['annexes_index']['query'], ['not_to_sign'])
 
+    def test_pm_annex_types_faceted_filter_vocabulary(self):
+        """The "Annex types" faceted filter (c33) only displays enabled annex types
+           and term titles are not HTML escaped."""
+        cfg = self.meetingConfig
+        financial_analysis = cfg.annexes_types.item_annexes.get('financial-analysis')
+        budget_analysis = cfg.annexes_types.item_annexes.get('budget-analysis')
+        sub_annex = budget_analysis.get('budget-analysis-sub-annex')
+        searches_items = cfg.searches.searches_items
+        vocab_name = 'Products.PloneMeeting.vocabularies.item_annex_types_vocabulary'
+        self.changeUser('pmManager')
+        financial_analysis.title = u"Analyse d'impact"
+        vocab = get_vocab(searches_items, vocab_name)
+        self.assertEqual(vocab.getTerm(financial_analysis.UID()).title,
+                         u"Item annexes ➔ Analyse d'impact")
+        self.assertTrue(budget_analysis.UID() in vocab)
+        self.assertTrue(sub_annex.UID() in vocab)
+        # disabled subcategory
+        sub_annex.enabled = False
+        vocab = get_vocab(searches_items, vocab_name)
+        self.assertTrue(budget_analysis.UID() in vocab)
+        self.assertFalse(sub_annex.UID() in vocab)
+        # disabled category, it's subcategories are not displayed
+        sub_annex.enabled = True
+        budget_analysis.enabled = False
+        vocab = get_vocab(searches_items, vocab_name)
+        self.assertFalse(budget_analysis.UID() in vocab)
+        self.assertFalse(sub_annex.UID() in vocab)
+        # still in every_annex_types_vocabulary
+        every_vocab = get_vocab(
+            searches_items, 'Products.PloneMeeting.vocabularies.every_annex_types_vocabulary')
+        self.assertTrue(budget_analysis.UID() in every_vocab)
+        self.assertTrue(sub_annex.UID() in every_vocab)
+
     def test_pm_annex_types_filter_displayed_annexes(self):
         """When filtering on annex types, only annexes of selected types are
            displayed, selecting a category includes annexes of it's subcategories."""
