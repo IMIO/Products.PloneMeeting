@@ -83,6 +83,7 @@ Changelog
   warnings are always shown.
   [gbastien]
 - Security: check that the POD template can be generated on the context:
+
   - in `PMDocumentGenerationView.generate_and_download_doc` when storing as annex,
     the document generation checks it but the document is not generated when storing
     an empty file or when not storing the generated document, so a user able to view
@@ -90,6 +91,7 @@ Changelog
   - in the `@@available-mailing-lists` view that displays the mailing lists recipients
     e-mail addresses, the given `template_uid` must also be a POD template;
   - when displaying the `@@store-pod-temlate-as-annex-form`.
+
   [gbastien]
 - Managing an esign session (send to external service, delete, recreate) is only
   possible for the MeetingManagers of the `MeetingConfig` the session was created for,
