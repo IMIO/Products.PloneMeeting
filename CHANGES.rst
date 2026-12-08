@@ -5,7 +5,22 @@ Changelog
 4.2.29rc21 (unreleased)
 -----------------------
 
-- Nothing changed yet.
+- Annexes used as template (`ConfigurablePODTemplate.template_annex_type`) may render
+  XHTML with the appy `xhtml` function, for example `do cell from+ xhtml(decision)`,
+  only texts marked as XHTML with `xhtml` in `template_annex_data_expr`
+  (`python: {'decision': xhtml(item.getDecision())}`) without options, another text
+  could hold an `<img>` importing a file or URL of the server.  A text is rendered,
+  one paragraph by line, with the appy `text` function, for example
+  `do cell from+ text(address)`, without options as appy does not escape them,
+  see `documentgenerator.annex_template`.
+  `template_annex_data_expr` also receives `view`, the document generation helper
+  view with its `print_...` methods like in POD templates, it is evaluated trusted
+  as it is edited with the POD template file whose statements are not restricted either.
+  [gbastien]
+- The faceted filter `Annex types` (`c33`) term titles are shorter: item annex types
+  are not prefixed with the annexes group title anymore and item decision annex types
+  are prefixed with `After decision`, see `ItemAnnexTypesVocabulary._annexes_group_prefix`.
+  [gbastien]
 
 
 4.2.29rc20 (2026-12-08)
