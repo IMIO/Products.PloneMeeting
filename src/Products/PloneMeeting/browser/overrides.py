@@ -1222,10 +1222,12 @@ class PMDocumentGenerationView(DashboardDocumentGenerationView):
 
     def get_evaluator(self, pod_template):
         """When p_pod_template.template_annex_type is defined, the annex is
-           rendered with a context only holding the template_annex_data_expr data."""
+           rendered with a context only holding the template_annex_data_expr data,
+           the helper view is available in the expression, not in the annex."""
         if not getattr(pod_template, 'template_annex_type', None):
             return super(PMDocumentGenerationView, self).get_evaluator(pod_template)
-        return TemplateAnnexEvaluator(get_template_annex_data(self.context, pod_template))
+        return TemplateAnnexEvaluator(get_template_annex_data(
+            self.context, pod_template, self.get_generation_context_helper()))
 
     def generate_and_download_doc(self, pod_template, output_format, **kwargs):
         """When generating a template :

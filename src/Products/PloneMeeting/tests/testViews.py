@@ -1032,6 +1032,10 @@ class testViews(PloneMeetingTestCase):
         content = generated.read('content.xml')
         for value in ('Item title', 'Charleroi'):
             self.assertIn('<text:p>{0}</text:p>'.format(value), content)
+        # "do cell from+ xhtml(decision)" rendered the decision marked as XHTML
+        # and "do cell from+ text(address)" the escaped lines of the address
+        self.assertIn('<text:p>Decision <text:span', content)
+        self.assertIn('<text:p>Place Charles II, 14-15 &amp; &lt;co&gt;</text:p><text:p>6000 Charleroi</text:p>', content)
         # "do cell from+ document(content=signature_1, wrapInPara=False)" inserted
         # the signature in its cell, signature_2 is None so its cell is empty
         self.assertEqual(content.count('<draw:frame'), 1)
