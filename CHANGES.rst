@@ -2,7 +2,7 @@ Changelog
 =========
 
 
-4.2.29rc20 (unreleased)
+4.2.29rc20 (2026-12-08)
 -----------------------
 
 - A MeetingManager may not delete an esign session live in Paraphéo
