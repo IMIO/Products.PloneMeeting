@@ -54,6 +54,7 @@ from Products.PloneMeeting.documentgenerator.annex_template import get_template_
 from Products.PloneMeeting.documentgenerator.annex_template import get_template_annexes
 from Products.PloneMeeting.documentgenerator.annex_template import TemplateAnnexEvaluator
 from Products.PloneMeeting.documentgenerator.annex_template import TemplateAnnexImage
+from Products.PloneMeeting.documentgenerator.annex_template import TemplateAnnexXhtml
 from Products.PloneMeeting.indexes import annexes_index
 from Products.PloneMeeting.MeetingConfig import PROPOSINGGROUPPREFIX
 from Products.PloneMeeting.MeetingConfig import SUFFIXPROFILEPREFIX
@@ -2357,20 +2358,27 @@ class testAnnexes(PloneMeetingTestCase):
 
     def test_pm_get_template_annex_data(self):
         """template_annex_data_expr must return a dict of names not starting with "_",
-           values must be texts, None or images, images are converted to PNG."""
+           values must be texts, None, images or texts marked as XHTML with "xhtml",
+           images are converted to PNG."""
         pod_template, annex_type, item = self._setup_template_annex()
         self.changeUser('pmCreator1')
         person1 = self.portal.contacts.get('person1')
         person1.signature = self._signature()
-        data = get_template_annex_data(item, pod_template)
+        view = item.restrictedTraverse('@@document_generation_helper_view')
+        data = get_template_annex_data(item, pod_template, view)
         signature = data.pop('signature_1')
-        self.assertEqual(data, {'title': 'Item title', 'city': u'Charleroi', 'signature_2': None})
+        decision = data.pop('decision')
+        self.assertEqual(data, {'title': 'Item title', 'city': u'Charleroi',
+                                'address': u'Place Charles II, 14-15 & <co>\n6000 Charleroi',
+                                'signature_2': None})
         self.assertIsInstance(signature, TemplateAnnexImage)
         self.assertEqual(Image.open(BytesIO(signature.data)).format, 'PNG')
+        self.assertIsInstance(decision, TemplateAnnexXhtml)
+        self.assertEqual(decision.data, item.getDecision())
         # empty expression, no data
         for expr in (None, u'', u'  '):
             pod_template.template_annex_data_expr = expr
-            self.assertEqual(get_template_annex_data(item, pod_template), {})
+            self.assertEqual(get_template_annex_data(item, pod_template, view), {})
         # wrong results, an empty result is not considered as no data
         for expr in (u"python: None",
                      u"python: False",
@@ -2379,38 +2387,46 @@ class testAnnexes(PloneMeetingTestCase):
                      u"python: {'_title': u'Title'}",
                      u"python: {'1title': u'Title'}",
                      u"python: {'document': u'Title'}",
+                     u"python: {'text': u'Title'}",
+                     u"python: {'xhtml': u'Title'}",
+                     u"python: {'decision': xhtml(None)}",
+                     u"python: {'decision': xhtml([u'<p>Decision</p>'])}",
                      u"python: {'number': 1}",
                      u"python: {'titles': [u'Title']}",
                      u"python: {'infos': {'title': u'Title'}}",
                      u"python: {'item': context}",
                      u"python: {'signatures': [portal.contacts.person1.signature]}"):
             pod_template.template_annex_data_expr = expr
-            self.assertRaises(PloneMeetingError, get_template_annex_data, item, pod_template)
+            self.assertRaises(PloneMeetingError, get_template_annex_data, item, pod_template, view)
         # errors in the expression are raised
         pod_template.template_annex_data_expr = u"python: context.unknown()"
-        self.assertRaises(AttributeError, get_template_annex_data, item, pod_template)
+        self.assertRaises(AttributeError, get_template_annex_data, item, pod_template, view)
 
         # usual names are available, "item" and "meeting" depending on the context
+        # and "view", the document generation helper view, like in POD templates
         pod_template.template_annex_data_expr = (
             u"python: {'item': item.Title(), 'cfg': cfg.getId(), 'template': pod_template.getId(), "
-            u"'meeting': meeting and meeting.Title() or None}")
+            u"'meeting': meeting and meeting.Title() or None, 'title': view.display('title')}")
         self.assertEqual(
-            get_template_annex_data(item, pod_template),
+            get_template_annex_data(item, pod_template, view),
             {'item': 'Item title', 'cfg': self.meetingConfig.getId(),
-             'template': pod_template.getId(), 'meeting': None})
+             'template': pod_template.getId(), 'meeting': None, 'title': 'Item title'})
         self.changeUser('pmManager')
         meeting = self.create('Meeting')
         self.presentItem(item)
-        self.assertEqual(get_template_annex_data(item, pod_template)['meeting'], meeting.Title())
+        self.assertEqual(get_template_annex_data(item, pod_template, view)['meeting'], meeting.Title())
         pod_template.template_annex_data_expr = u"python: {'meeting': meeting.Title()}"
-        self.assertEqual(get_template_annex_data(meeting, pod_template), {'meeting': meeting.Title()})
+        meeting_view = meeting.restrictedTraverse('@@document_generation_helper_view')
+        self.assertEqual(get_template_annex_data(meeting, pod_template, meeting_view), {'meeting': meeting.Title()})
 
     def test_pm_TemplateAnnexEvaluator(self):
         """Expressions of a template annex are evaluated with RestrictedPython and the
            only names available are the data, "document" (only to insert an image of
-           the data), None, True and False, other appy functions, builtins and the
-           context given to the renderer are not available."""
-        data = {'title': u'Item title', 'city': u'Charleroi', 'signature': TemplateAnnexImage(self._signature().data)}
+           the data), "xhtml" (only to render the data marked as XHTML), "text" (only
+           to render a text), without options, None, True and False, other appy functions,
+           builtins and the context given to the renderer are not available."""
+        data = {'title': u'Item title', 'city': u'Charleroi', 'signature': TemplateAnnexImage(self._signature().data),
+                'decision': TemplateAnnexXhtml(u'<p>Decision</p>')}
         evaluator = TemplateAnnexEvaluator(data)
         renderer = Renderer(
             os.path.join(os.path.dirname(__file__), 'template_annex.ods'),
@@ -2420,14 +2436,27 @@ class testAnnexes(PloneMeetingTestCase):
         # the context built by appy for the template
         context = renderer.getCompleteContext({'cfg': self.meetingConfig})
         self.assertEqual(sorted(name for name in context if not name.startswith('_')),
-                         ['city', 'document', 'signature', 'title'])
+                         ['city', 'decision', 'document', 'signature', 'text', 'title', 'xhtml'])
         self.assertEqual(evaluator.run("title", context), u'Item title')
         self.assertEqual(evaluator.run("title.upper()", context), u'ITEM TITLE')
         self.assertTrue(evaluator.run("city is not None", context))
         # no image, for example a person without signature
         self.assertEqual(evaluator.run("document(content=None)", context), '')
+        self.assertEqual(evaluator.run("xhtml(None)", context), '')
+        self.assertEqual(evaluator.run("text(None)", context), '')
         for expr, error in (("cfg", NameError),
-                            ("xhtml('<b>x</b>')", NameError),
+                            # an <img> would import a file or URL of the server
+                            ("xhtml('<img src=\"/etc/hostname\"/>')", PloneMeetingError),
+                            ("xhtml(title)", PloneMeetingError),
+                            ("xhtml(signature)", PloneMeetingError),
+                            ("xhtml(decision, unwrap=True)", TypeError),
+                            ("xhtml(decision, 'utf-8')", TypeError),
+                            ("decision.data", Unauthorized),
+                            # options are not escaped by appy
+                            ("text(title, prefix='<img src=\"/etc/hostname\"/>')", TypeError),
+                            ("text(title, None, ['img src=\"/etc/hostname\"'])", TypeError),
+                            ("text(signature)", PloneMeetingError),
+                            ("text(decision)", PloneMeetingError),
                             ("document(at='/etc/hostname')", PloneMeetingError),
                             ("document(signature, '/etc/hostname')", TypeError),
                             ("document(content=signature, convertOptions='-write /tmp/x')", PloneMeetingError),
