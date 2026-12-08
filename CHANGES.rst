@@ -261,6 +261,10 @@ Changelog
   `ItemAnnexTypesVocabulary`.  Annex types vocabularies term title is only HTML escaped when
   `include_icon=True`, a `'` was displayed as `&#x27;`.
   [gbastien]
+- The faceted filter `Annex types` (`c33`) term titles are shorter: item annex types
+  are not prefixed with the annexes group title anymore and item decision annex types
+  are prefixed with `After decision`, see `ItemAnnexTypesVocabulary._annexes_group_prefix`.
+  [gbastien]
 
 4.2.28.24 (2026-09-30)
 ----------------------
