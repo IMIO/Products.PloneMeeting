@@ -2152,18 +2152,24 @@ class testAnnexes(PloneMeetingTestCase):
 
     def test_pm_annex_types_faceted_filter_vocabulary(self):
         """The "Annex types" faceted filter (c33) only displays enabled annex types
-           and term titles are not HTML escaped."""
+           and term titles are not HTML escaped.  Term titles are kept short:
+           not prefixed for item annexes and prefixed with "After decision" for decision annexes."""
         cfg = self.meetingConfig
         financial_analysis = cfg.annexes_types.item_annexes.get('financial-analysis')
         budget_analysis = cfg.annexes_types.item_annexes.get('budget-analysis')
         sub_annex = budget_analysis.get('budget-analysis-sub-annex')
+        decision_annex = cfg.annexes_types.item_decision_annexes.get('decision-annex')
         searches_items = cfg.searches.searches_items
         vocab_name = 'Products.PloneMeeting.vocabularies.item_annex_types_vocabulary'
         self.changeUser('pmManager')
         financial_analysis.title = u"Analyse d'impact"
         vocab = get_vocab(searches_items, vocab_name)
         self.assertEqual(vocab.getTerm(financial_analysis.UID()).title,
-                         u"Item annexes ➔ Analyse d'impact")
+                         u"Analyse d'impact")
+        self.assertEqual(vocab.getTerm(sub_annex.UID()).title,
+                         u"Budget analysis ➔ Budget analysis sub annex")
+        self.assertEqual(vocab.getTerm(decision_annex.UID()).title,
+                         u"After decision ➔ Decision annex(es)")
         self.assertTrue(budget_analysis.UID() in vocab)
         self.assertTrue(sub_annex.UID() in vocab)
         # disabled subcategory

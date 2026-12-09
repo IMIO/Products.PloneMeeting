@@ -17,6 +17,10 @@ Changelog
   `do cell from+ text(address)`, without options as appy does not escape them,
   see `documentgenerator.annex_template`.
   [gbastien]
+- The faceted filter `Annex types` (`c33`) term titles are shorter: item annex types
+  are not prefixed with the annexes group title anymore and item decision annex types
+  are prefixed with `After decision`, see `ItemAnnexTypesVocabulary._annexes_group_prefix`.
+  [gbastien]
 
 
 4.2.21rc9 (2026-12-08)
