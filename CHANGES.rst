@@ -2,7 +2,7 @@ Changelog
 =========
 
 
-4.2.21rc10 (unreleased)
+4.2.21rc10 (2026-12-09)
 -----------------------
 
 - `ConfigurablePODTemplate.template_annex_data_expr` now receives `view`, the
