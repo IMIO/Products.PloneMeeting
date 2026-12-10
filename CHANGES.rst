@@ -265,6 +265,11 @@ Changelog
   are not prefixed with the annexes group title anymore and item decision annex types
   are prefixed with `After decision`, see `ItemAnnexTypesVocabulary._annexes_group_prefix`.
   [gbastien]
+- Completed `testToolPloneMeeting.test_pm_Get_plone_groups_for_user` to check that groups
+  computed while the user is anonymous are not cached as the groups of a real user
+  (searches and portlets missing for a user until the cache was invalidated).
+  Requires `imio.helpers` 1.3.21+.
+  [gbastien]
 
 4.2.28.24 (2026-09-30)
 ----------------------

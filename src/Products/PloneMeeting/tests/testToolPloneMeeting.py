@@ -24,6 +24,7 @@ from imio.helpers.content import get_vocab_values
 from imio.helpers.content import richtextval
 from persistent.mapping import PersistentMapping
 from plone import api
+from plone.app.testing import logout
 from plone.dexterity.interfaces import IDexterityContent
 from plone.dexterity.utils import createContentInContainer
 from plone.testing.z2 import Browser
@@ -1204,6 +1205,24 @@ class testToolPloneMeeting(PloneMeetingTestCase):
                              sorted(pmreviewer1_groups))
             self.assertEqual(get_plone_groups_for_user(user_id='pmReviewer1'),
                              sorted(pmreviewer1_groups))
+
+        # when the security manager is anonymous, the result is still cached under
+        # the user id of the cachekey, so it must be the groups of that user
+        self.changeUser('pmCreator1')
+        logout()
+        self.assertEqual(get_plone_groups_for_user(user_id='pmCreator1'),
+                         sorted(pmcreator1_groups))
+        cleanRamCacheFor('imio.helpers.cache.get_plone_groups_for_user')
+        self.assertEqual(get_plone_groups_for_user(user=pmCreator1),
+                         sorted(pmcreator1_groups))
+        cleanRamCacheFor('imio.helpers.cache.get_plone_groups_for_user')
+        # REQUEST["AUTHENTICATED_USER"] is still pmCreator1
+        self.assertEqual(get_plone_groups_for_user(),
+                         sorted(pmcreator1_groups))
+        # logged in again, the user gets the groups cached during the anonymous call
+        self.changeUser('pmCreator1', clean_memoize=False)
+        self.assertEqual(get_plone_groups_for_user(),
+                         sorted(pmcreator1_groups))
 
     def test_pm_Get_selectable_orgs(self):
         """Returns selectable organizations depending on :
