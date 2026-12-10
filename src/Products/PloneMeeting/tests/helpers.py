@@ -506,7 +506,8 @@ class PloneMeetingTestingHelpers(object):
     def _setup_template_annex(self):
         """Create an ODS POD template, without odt_file, using the annex of type
            "item-annex" as template and an item created by pmCreator1,
-           see tests/template_annex.ods."""
+           see tests/template_annex.ods, it renders every data: texts, the
+           decision as XHTML ("xhtml"), the address lines ("text") and images."""
         cfg = self.meetingConfig
         annex_type = cfg.annexes_types.item_annexes.get('item-annex')
         original_member_id = self.member.getId()
@@ -520,12 +521,15 @@ class PloneMeetingTestingHelpers(object):
             pod_portal_types=[cfg.getItemTypeName()],
             template_annex_type=annex_type.UID(),
             template_annex_data_expr=u"python: {"
-            u"'title': context.Title(), "
+            u"'title': view.display('title'), "
             u"'city': u'Charleroi', "
+            u"'decision': xhtml(item.getDecision()), "
+            u"'address': u'Place Charles II, 14-15 & <co>\\n6000 Charleroi', "
             u"'signature_1': portal.contacts.person1.signature, "
             u"'signature_2': None}")
         self.changeUser('pmCreator1')
-        item = self.create('MeetingItem', title='Item title')
+        item = self.create('MeetingItem', title='Item title',
+                           decision='<p>Decision <strong>text</strong></p>')
         if original_member_id:
             self.changeUser(original_member_id)
         return pod_template, annex_type, item

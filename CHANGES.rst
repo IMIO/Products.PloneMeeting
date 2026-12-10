@@ -2,9 +2,77 @@ Changelog
 =========
 
 
-4.2.29rc20 (unreleased)
+4.2.29rc21 (unreleased)
 -----------------------
 
+- Annexes used as template (`ConfigurablePODTemplate.template_annex_type`) may render
+  XHTML with the appy `xhtml` function, for example `do cell from+ xhtml(decision)`,
+  only texts marked as XHTML with `xhtml` in `template_annex_data_expr`
+  (`python: {'decision': xhtml(item.getDecision())}`) without options, another text
+  could hold an `<img>` importing a file or URL of the server.  A text is rendered,
+  one paragraph by line, with the appy `text` function, for example
+  `do cell from+ text(address)`, without options as appy does not escape them,
+  see `documentgenerator.annex_template`.
+  `template_annex_data_expr` also receives `view`, the document generation helper
+  view with its `print_...` methods like in POD templates, it is evaluated trusted
+  as it is edited with the POD template file whose statements are not restricted either.
+  [gbastien]
+- The faceted filter `Annex types` (`c33`) term titles are shorter: item annex types
+  are not prefixed with the annexes group title anymore and item decision annex types
+  are prefixed with `After decision`, see `ItemAnnexTypesVocabulary._annexes_group_prefix`.
+  [gbastien]
+- Content anonymized for some power observers using `MeetingConfig.cssTransforms`
+  (action `replace`) is no more found by these power observers when searching.
+  Words of anonymized content of items and meetings are indexed prefixed by
+  `ANONYMIZED_TEXT_PREFIX` (`__anonymized_text_prefix_`) in the `SearchableText`
+  and `Description` indexes: while indexing (`utils.anonymized_text_indexing`),
+  `TransformTool.convertTo` is monkeypatched (`monkey.py`) to prefix these words
+  when HTML is converted to `text/plain`, without using the transforms cache.
+  For meetings, this is done by the `collective.dexteritytextindexer` rich text
+  field converter `content.meeting.MeetingRichTextIndexFieldConverter`.
+  `ZCTextIndex._apply_index` is monkeypatched (`monkey.py`): a query containing
+  a term beginning with `_` returns nothing for anybody (`utils.has_underscore_term`)
+  so prefixed words can never be searched, and queries of users that may see
+  anonymized content (`utils.may_see_anonymized_text`) are completed so every word
+  also matches its prefixed version (`utils.anonymized_text_query`), this works for
+  every way to search (dashboards, Plone search, REST API, ...).  When the query is
+  restricted to some MeetingConfigs (`getConfigId` or `portal_type` index), only
+  these MeetingConfigs are taken into account.
+  When anonymized CSS classes change in `MeetingConfig.cssTransforms`, text indexes
+  of items (items, item templates and recurring items) and meetings of the
+  MeetingConfig are reindexed immediately by the `MeetingConfig.setCssTransforms`
+  mutator, a warning about this was added to the field description.
+  Added upgrade step to 4217.5 to reindex text indexes of items and meetings of
+  MeetingConfigs anonymizing content.  Requires `imio.pm.locales` with completed
+  `css_transforms_descr` translation.  See #DLIBBDC-4243.
+  [gbastien]
+- Content replacing anonymized content (`MeetingConfig.cssTransforms` action `replace`)
+  using the `pm-anonymized` CSS class is hidden in the black box and displayed when
+  hovering it, the cursor is a `help` cursor.
+  [gbastien]
+- Completed `testToolPloneMeeting.test_pm_Get_plone_groups_for_user` to check that groups
+  computed while the user is anonymous are not cached as the groups of a real user
+  (searches and portlets missing for a user until the cache was invalidated).
+  Requires `imio.helpers` 1.3.21+.
+  [gbastien]
+
+
+4.2.29rc20 (2026-12-08)
+-----------------------
+
+- A MeetingManager may not delete an esign session live in Paraphéo
+  (`sent`, `to_sign`, `signed` or `returned`) nor remove an annex or an item
+  from it anymore, only a `Manager` may, see `imio.esign.utils.may_remove_session_files`.
+  An annex in such a session may not be deleted, except by a `Manager`
+  (it was only checked for state `to_sign` and also for a `Manager`),
+  removed `adapters.ESIGN_SESSION_STATES_PREVENTING_ANNEX_DELETION` (#PM-4362).
+  [gbastien]
+- An annex in an esign session live in Paraphéo may not be edited anymore,
+  except by a `Manager`, like it may not be deleted: the edit action is not displayed
+  (`AnnexActionsPanelView.mayEdit`) and the edit form raises `Unauthorized`
+  (new `browser.annexes.AnnexEdit`), see new helper `esign.utils.may_change_annex_in_esign_session`
+  also used by `AnnexContentDeletableAdapter.mayDelete` (#PM-4362).
+  [gbastien]
 - Unconfigure the `plone.app.linkintegrity` subscribers updating references to
   linked elements each time an `Archetypes` element is created, copied or modified
   (see `linkintegrity.zcml`), as link integrity is disabled globally. It parsed
@@ -70,6 +138,7 @@ Changelog
   warnings are always shown.
   [gbastien]
 - Security: check that the POD template can be generated on the context:
+
   - in `PMDocumentGenerationView.generate_and_download_doc` when storing as annex,
     the document generation checks it but the document is not generated when storing
     an empty file or when not storing the generated document, so a user able to view
@@ -77,6 +146,7 @@ Changelog
   - in the `@@available-mailing-lists` view that displays the mailing lists recipients
     e-mail addresses, the given `template_uid` must also be a POD template;
   - when displaying the `@@store-pod-temlate-as-annex-form`.
+
   [gbastien]
 - Managing an esign session (send to external service, delete, recreate) is only
   possible for the MeetingManagers of the `MeetingConfig` the session was created for,
@@ -146,6 +216,11 @@ Changelog
   `approved` and `publishable`, not only `to_print` and `confidential`), even when this annex type
   is in another group (an annex becoming a decision annex), what the `IconifiedCategorization.content_category`
   setter does not manage, see `PMDocumentGenerationView._store_pod_template_as_annex`.
+  [gbastien]
+- The faceted filter `Annex types` (`c33`) does not display disabled annex types anymore,
+  added parameter `only_enabled=False` to `EveryAnnexTypesVocabulary.__call__`, `True` for
+  `ItemAnnexTypesVocabulary`.  Annex types vocabularies term title is only HTML escaped when
+  `include_icon=True`, a `'` was displayed as `&#x27;`.
   [gbastien]
 - In the store as annex batch action, the item title displayed above its annexes
   to add to the esign session includes the item reference,

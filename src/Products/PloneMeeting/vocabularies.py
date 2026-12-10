@@ -1663,7 +1663,11 @@ class EveryAnnexTypesVocabulary(object):
     """
     implements(IVocabularyFactory)
 
-    def __call__(self, context, filtered_annex_groups=[], include_icon=False):
+    def _annexes_group_prefix(self, annexes_group):
+        """Prefix of the term title, the annexes group title."""
+        return u'{0} ➔ '.format(safe_unicode(annexes_group.Title()))
+
+    def __call__(self, context, filtered_annex_groups=[], include_icon=False, only_enabled=False):
         tool = api.portal.get_tool('portal_plonemeeting')
         cfg = tool.getMeetingConfig(context)
         res = []
@@ -1675,28 +1679,30 @@ class EveryAnnexTypesVocabulary(object):
         for annexes_group in cfg.annexes_types.objectValues():
             if filtered_annex_groups and annexes_group.getId() not in filtered_annex_groups:
                 continue
+            prefix = self._annexes_group_prefix(annexes_group)
             for cat in annexes_group.objectValues():
-                term_title = html.escape(
-                    u'{0} ➔ {1}'.format(
-                        safe_unicode(annexes_group.Title()),
-                        safe_unicode(cat.Title())))
+                if only_enabled and not cat.enabled:
+                    continue
+                term_title = u'{0}{1}'.format(prefix, safe_unicode(cat.Title()))
+                # title is only escaped when rendered as HTML
                 if include_icon:
                     cat_icon_url = "{0}/{1}".format(portal_url, get_category_icon_url(cat))
                     term_title = u'<img src="{0}" width="16px" ' \
-                        u'height="16px" title="{1}"> {2}'.format(
-                            cat_icon_url, term_title, term_title)
+                        u'height="16px" title="{1}"> {1}'.format(
+                            cat_icon_url, html.escape(term_title))
                 cat_uid = cat.UID()
                 res.append(SimpleTerm(cat_uid, cat_uid, term_title))
                 for subcat in cat.objectValues():
-                    term_title = html.escape(
-                        u'{0} ➔ {1} ➔ {2}'.format(
-                            safe_unicode(annexes_group.Title()),
-                            safe_unicode(cat.Title()),
-                            safe_unicode(subcat.Title())))
+                    if only_enabled and not subcat.enabled:
+                        continue
+                    term_title = u'{0}{1} ➔ {2}'.format(
+                        prefix,
+                        safe_unicode(cat.Title()),
+                        safe_unicode(subcat.Title()))
                     if include_icon:
                         term_title = u'<img src="{0}" width="16px" ' \
-                            u'height="16px" title="{1}"> {2}'.format(
-                                cat_icon_url, term_title, term_title)
+                            u'height="16px" title="{1}"> {1}'.format(
+                                cat_icon_url, html.escape(term_title))
                     subcat_uid = subcat.UID()
                     res.append(SimpleTerm(subcat_uid, subcat_uid, term_title))
         return SimpleVocabulary(res)
@@ -1706,15 +1712,26 @@ EveryAnnexTypesVocabularyFactory = EveryAnnexTypesVocabulary()
 
 
 class ItemAnnexTypesVocabulary(EveryAnnexTypesVocabulary):
+    """Used by the "Annex types" faceted filter, only enabled annex types."""
+
+    def _annexes_group_prefix(self, annexes_group):
+        """Only item annexes and item decision annexes are displayed, keep term title short:
+           no prefix for item annexes and "After decision" for item decision annexes."""
+        if annexes_group.getId() == 'item_decision_annexes':
+            return u'{0} ➔ '.format(
+                translate('after_decision', domain='PloneMeeting', context=annexes_group.REQUEST, default=u'After decision'))
+        return u''
 
     def __call__(self,
                  context,
                  filtered_annex_groups=['item_annexes', 'item_decision_annexes'],
-                 include_icon=False):
+                 include_icon=False,
+                 only_enabled=True):
         return super(ItemAnnexTypesVocabulary, self).__call__(
             context,
             filtered_annex_groups=filtered_annex_groups,
-            include_icon=include_icon)
+            include_icon=include_icon,
+            only_enabled=only_enabled)
 
 
 ItemAnnexTypesVocabularyFactory = ItemAnnexTypesVocabulary()
