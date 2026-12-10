@@ -2,7 +2,7 @@ from setuptools import find_packages
 from setuptools import setup
 
 
-version = '4.2.29rc21'
+version = '4.2.29rc22.dev0'
 
 setup(name='Products.PloneMeeting',
       version=version,
