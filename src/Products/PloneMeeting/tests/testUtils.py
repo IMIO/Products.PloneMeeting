@@ -68,6 +68,13 @@ class testUtils(PloneMeetingTestCase):
         self.assertTrue(is_generated_annex(annex))
         self.assertTrue(is_generated_annex(annex, pod_template))
         self.assertFalse(is_generated_annex(annex, other_pod_template))
+        # conv_from_uid is authoritative over used_pod_template_id, an annex stored
+        # before conv_from_uid was used then used as template by another POD template
+        # keeps its used_pod_template_id but is generated from the other POD template
+        annex.conv_from_uid = other_pod_template.UID()
+        self.assertTrue(is_generated_annex(annex))
+        self.assertFalse(is_generated_annex(annex, pod_template))
+        self.assertTrue(is_generated_annex(annex, other_pod_template))
 
     def test_pm_Validate_item_assembly_value(self):
         """This will check the itemAssembly validity regarding [[ and ]]."""

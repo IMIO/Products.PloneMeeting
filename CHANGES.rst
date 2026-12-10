@@ -311,7 +311,8 @@ Changelog
   an annex generated from a POD template (stored as annex) stores the POD template UID
   in the `conv_from_uid` attribute (like `collective.documentgenerator` `convert_and_save_file` does)
   so `imio.esign` does not check the acroform tags of generated annexes.
-  Use `utils.is_generated_annex` that still manages `used_pod_template_id` of existing annexes.
+  Use `utils.is_generated_annex` that still manages `used_pod_template_id` of existing annexes,
+  only when `conv_from_uid` is not set as an annex used as template keeps it.
   [gbastien]
 - Prevent deleting an annex that is in an esign session that is `to_sign`,
   this avoids de-synchronization between local and distant session files.
