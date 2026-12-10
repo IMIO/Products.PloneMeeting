@@ -2,7 +2,7 @@ Changelog
 =========
 
 
-4.2.29rc21 (unreleased)
+4.2.29rc21 (2026-12-10)
 -----------------------
 
 - Annexes used as template (`ConfigurablePODTemplate.template_annex_type`) may render
