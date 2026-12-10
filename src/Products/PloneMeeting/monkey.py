@@ -2,6 +2,8 @@
 
 from Acquisition import aq_base
 from BTrees.IIBTree import IIBucket
+from collective.documentgenerator import _ as _dg
+from collective.documentgenerator.content.pod_template import IConfigurablePODTemplate
 from cPickle import dumps
 from imio.helpers.cache import get_current_user_id
 from imio.helpers.cache import get_plone_groups_for_user
@@ -35,6 +37,7 @@ from z3c.form import interfaces
 from z3c.form.widget import SequenceWidget
 from zope.component.hooks import getSite
 from zope.i18nmessageid import Message
+from zope.interface import Invalid
 from zope.ramcache.ram import Storage
 
 
@@ -375,3 +378,22 @@ def convertTo(self, target_mimetype, orig, data=None, object=None,
 
 TransformTool.convertTo = convertTo
 logger.info("Monkey patching Products.PortalTransforms.TransformEngine.TransformTool (convertTo)")
+
+
+def validate_pod_file(data):
+    """Replaces the collective.documentgenerator IConfigurablePODTemplate invariant,
+       a POD template using a template_annex_type does not need an odt_file,
+       except a reusable POD template as other POD templates use its odt_file."""
+    if data.odt_file or data.pod_template_to_use or \
+       (getattr(data, 'template_annex_type', None) and not data.is_reusable):
+        return
+    raise Invalid(_dg("You must select an odt file or an existing pod template"))
+
+
+# invariants are stored as a tagged value and are checked for the
+# interfaces extending IConfigurablePODTemplate (PloneMeeting schema, ...)
+invariants = IConfigurablePODTemplate.getTaggedValue('invariants')
+invariants[:] = [validate_pod_file if invariant.__name__ == 'validate_pod_file' else invariant
+                 for invariant in invariants]
+logger.info("Monkey patching collective.documentgenerator.content.pod_template."
+            "IConfigurablePODTemplate (validate_pod_file)")

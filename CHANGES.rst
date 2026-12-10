@@ -221,6 +221,84 @@ Changelog
   using the `pm-anonymized` CSS class is hidden in the black box and displayed when
   hovering it, the cursor is a `help` cursor.
   [gbastien]
+- Added fields `ConfigurablePODTemplate.template_annex_type` and
+  `ConfigurablePODTemplate.template_annex_data_expr` to generate a document from
+  an annex of the element instead of the POD template file: the first annex of
+  this type (category or subcategory) the user may see that may be generated in
+  every format of the POD template (an ODT for odt, doc, docx, rtf, an ODS for
+  ods, csv, xls, xlsx, both for pdf), the POD template may not be generated when
+  there is no such annex.  Such a POD template does not need an `odt_file`
+  (unless reusable), the `validate_pod_file` invariant of
+  `collective.documentgenerator` is overridden in `monkey.py`.
+  As this annex is uploaded by users, it is rendered with a context only holding the
+  texts, images and XHTML returned by `template_annex_data_expr`, expressions are evaluated
+  with `RestrictedPython`, other appy functions (`pod`, `image`, ...) and builtins
+  (`len`, `range`, ...) are not available.  Images (like `person.signature`) are
+  inserted with the appy `document` function, for example in an ODS with
+  `do cell from+ document(content=signature, wrapInPara=False)`, it may only insert
+  an image of the data and may not use `at` nor `convertOptions`.
+  XHTML is rendered with the appy `xhtml` function, for example `do cell from+ xhtml(decision)`,
+  only texts marked as XHTML with `xhtml` in `template_annex_data_expr`
+  (`python: {'decision': xhtml(item.getDecision())}`) without options, another text
+  could hold an `<img>` importing a file or URL of the server.  A text is rendered,
+  one paragraph by line, with the appy `text` function, for example
+  `do cell from+ text(address)`, without options as appy does not escape them,
+  see `documentgenerator.annex_template`.
+  `template_annex_data_expr` receives the usual names (`_base_extra_expr_ctx`),
+  `pod_template`, `item` or `meeting` depending on the element and `view`, the
+  document generation helper view with its `print_...` methods like in POD templates,
+  it is evaluated trusted as it is edited with the POD template file whose statements
+  are not restricted either, an empty expression means no data, any other result must be a dict.
+  Requires `collective.documentgenerator` with `DocumentGenerationView.get_document_template`,
+  `DocumentGenerationView.get_evaluator` and managing POD templates without `odt_file` (3.51+).
+  [gbastien]
+- Annex types `only_pdf` replaced by `accepted_formats` (`collective.iconifiedcategory`),
+  a multiselect of the formats (PDF, ODT, ODS) an annex of this type may use, so for
+  example an annex type used by `ConfigurablePODTemplate.template_annex_type` may only
+  hold ODS files.  When duplicating an item or sending it to another `MeetingConfig`,
+  an annex in a format not accepted by its annex type is not kept, the message is now
+  `annex_not_kept_because_format_not_accepted_warning` and ` [${formats} required]`
+  in the duplication form.  `AnnexTypeDescriptor` parameter `only_pdf` is replaced by
+  `accepted_formats`.  Upgrade step to `4217.4` upgrades `collective.iconifiedcategory`.
+  Requires `collective.iconifiedcategory` with `accepted_formats` (0.78+) and
+  `imio.annex` checking it in quickupload.
+  [gbastien]
+- When several annexes are used as template by a `ConfigurablePODTemplate` (`template_annex_type`),
+  a document is generated from each of them: the download returns a zip of the generated
+  documents (named like the annexes files), the mailing list attaches every document, the
+  item export PDF form merges them and storing as annex replaces each annex used as
+  template by its generated document (its file, title, annex type and `portal_type` are
+  updated, no `scan_id` as such a template can not print it), even when it is no more
+  editable (item decided, ...) as the security is managed by the POD template
+  (its condition and `may_store_as_annex`), not by the annexes permissions.
+  `PMDocumentGenerationView.storePodTemplateAsAnnex`, `_sendPodTemplate` and
+  `_sendToRecipients` now receive the generated documents, see `_generate_documents`,
+  added `PMDocumentGenerationView.get_generated_documents`.
+  [gbastien]
+- Fixed `ToolInitializer.addAnnexType` that did not set `accepted_formats` and
+  `only_for_meeting_managers` of the `AnnexSubTypeDescriptor` on the created subtype
+  (`only_for_meeting_managers` of the annex type was set again instead).
+  [gbastien]
+- When storing as annex, an annex used as template (`ConfigurablePODTemplate.template_annex_type`)
+  gets every default value of the `store_as_annex` annex type (`to_sign`, `signed`, `to_approve`,
+  `approved` and `publishable`, not only `to_print` and `confidential`), even when this annex type
+  is in another group (an annex becoming a decision annex), what the `IconifiedCategorization.content_category`
+  setter does not manage, see `PMDocumentGenerationView._store_pod_template_as_annex`.
+  [gbastien]
+- The faceted filter `Annex types` (`c33`) does not display disabled annex types anymore,
+  added parameter `only_enabled=False` to `EveryAnnexTypesVocabulary.__call__`, `True` for
+  `ItemAnnexTypesVocabulary`.  Annex types vocabularies term title is only HTML escaped when
+  `include_icon=True`, a `'` was displayed as `&#x27;`.
+  [gbastien]
+- The faceted filter `Annex types` (`c33`) term titles are shorter: item annex types
+  are not prefixed with the annexes group title anymore and item decision annex types
+  are prefixed with `After decision`, see `ItemAnnexTypesVocabulary._annexes_group_prefix`.
+  [gbastien]
+- Completed `testToolPloneMeeting.test_pm_Get_plone_groups_for_user` to check that groups
+  computed while the user is anonymous are not cached as the groups of a real user
+  (searches and portlets missing for a user until the cache was invalidated).
+  Requires `imio.helpers` 1.3.21+.
+  [gbastien]
 
 4.2.28.24 (2026-09-30)
 ----------------------

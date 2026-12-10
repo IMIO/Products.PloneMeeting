@@ -26,10 +26,12 @@ from collective.eeafaceted.collectionwidget.vocabulary import CachedCollectionVo
 from collective.eeafaceted.dashboard.vocabulary import DashboardCollectionsVocabulary
 from collective.iconifiedcategory.content.category import Category
 from collective.iconifiedcategory.content.subcategory import Subcategory
+from collective.iconifiedcategory.utils import accepted_formats_label
 from collective.iconifiedcategory.utils import get_category_icon_url
 from collective.iconifiedcategory.utils import get_category_object
 from collective.iconifiedcategory.utils import get_config_root
 from collective.iconifiedcategory.utils import get_group
+from collective.iconifiedcategory.utils import is_accepted_format
 from collective.iconifiedcategory.vocabularies import CategoryTitleVocabulary
 from collective.iconifiedcategory.vocabularies import CategoryVocabulary
 from DateTime import DateTime
@@ -1659,7 +1661,11 @@ class EveryAnnexTypesVocabulary(object):
     """
     implements(IVocabularyFactory)
 
-    def __call__(self, context, filtered_annex_groups=[], include_icon=False):
+    def _annexes_group_prefix(self, annexes_group):
+        """Prefix of the term title, the annexes group title."""
+        return u'{0} ➔ '.format(safe_unicode(annexes_group.Title()))
+
+    def __call__(self, context, filtered_annex_groups=[], include_icon=False, only_enabled=False):
         tool = api.portal.get_tool('portal_plonemeeting')
         cfg = tool.getMeetingConfig(context)
         res = []
@@ -1671,28 +1677,30 @@ class EveryAnnexTypesVocabulary(object):
         for annexes_group in cfg.annexes_types.objectValues():
             if filtered_annex_groups and annexes_group.getId() not in filtered_annex_groups:
                 continue
+            prefix = self._annexes_group_prefix(annexes_group)
             for cat in annexes_group.objectValues():
-                term_title = html.escape(
-                    u'{0} ➔ {1}'.format(
-                        safe_unicode(annexes_group.Title()),
-                        safe_unicode(cat.Title())))
+                if only_enabled and not cat.enabled:
+                    continue
+                term_title = u'{0}{1}'.format(prefix, safe_unicode(cat.Title()))
+                # title is only escaped when rendered as HTML
                 if include_icon:
                     cat_icon_url = "{0}/{1}".format(portal_url, get_category_icon_url(cat))
                     term_title = u'<img src="{0}" width="16px" ' \
-                        u'height="16px" title="{1}"> {2}'.format(
-                            cat_icon_url, term_title, term_title)
+                        u'height="16px" title="{1}"> {1}'.format(
+                            cat_icon_url, html.escape(term_title))
                 cat_uid = cat.UID()
                 res.append(SimpleTerm(cat_uid, cat_uid, term_title))
                 for subcat in cat.objectValues():
-                    term_title = html.escape(
-                        u'{0} ➔ {1} ➔ {2}'.format(
-                            safe_unicode(annexes_group.Title()),
-                            safe_unicode(cat.Title()),
-                            safe_unicode(subcat.Title())))
+                    if only_enabled and not subcat.enabled:
+                        continue
+                    term_title = u'{0}{1} ➔ {2}'.format(
+                        prefix,
+                        safe_unicode(cat.Title()),
+                        safe_unicode(subcat.Title()))
                     if include_icon:
                         term_title = u'<img src="{0}" width="16px" ' \
-                            u'height="16px" title="{1}"> {2}'.format(
-                                cat_icon_url, term_title, term_title)
+                            u'height="16px" title="{1}"> {1}'.format(
+                                cat_icon_url, html.escape(term_title))
                     subcat_uid = subcat.UID()
                     res.append(SimpleTerm(subcat_uid, subcat_uid, term_title))
         return SimpleVocabulary(res)
@@ -1702,15 +1710,26 @@ EveryAnnexTypesVocabularyFactory = EveryAnnexTypesVocabulary()
 
 
 class ItemAnnexTypesVocabulary(EveryAnnexTypesVocabulary):
+    """Used by the "Annex types" faceted filter, only enabled annex types."""
+
+    def _annexes_group_prefix(self, annexes_group):
+        """Only item annexes and item decision annexes are displayed, keep term title short:
+           no prefix for item annexes and "After decision" for item decision annexes."""
+        if annexes_group.getId() == 'item_decision_annexes':
+            return u'{0} ➔ '.format(
+                translate('after_decision', domain='PloneMeeting', context=annexes_group.REQUEST, default=u'After decision'))
+        return u''
 
     def __call__(self,
                  context,
                  filtered_annex_groups=['item_annexes', 'item_decision_annexes'],
-                 include_icon=False):
+                 include_icon=False,
+                 only_enabled=True):
         return super(ItemAnnexTypesVocabulary, self).__call__(
             context,
             filtered_annex_groups=filtered_annex_groups,
-            include_icon=include_icon)
+            include_icon=include_icon,
+            only_enabled=only_enabled)
 
 
 ItemAnnexTypesVocabularyFactory = ItemAnnexTypesVocabulary()
@@ -3055,14 +3074,16 @@ class ItemDuplicationContainedAnnexesVocabulary(ContainedAnnexesVocabulary):
                 term.title += translate(' [reserved MeetingManagers]',
                                         domain='PloneMeeting',
                                         context=context.REQUEST)
-            # annexType ask a PDF but the file is not a PDF
-            # could happen if configuration changed after creation of annex
-            elif get_category_object(annex_obj, annex_obj.content_category).only_pdf and \
-                    annex_obj.file.contentType != 'application/pdf':
-                term.disabled = True
-                term.title += translate(' [PDF required]',
-                                        domain='imio.annex',
-                                        context=context.REQUEST)
+            else:
+                # - annexType must accept the file format, could happen
+                #   if configuration changed after creation of annex
+                annex_type = get_category_object(annex_obj, annex_obj.content_category)
+                if not is_accepted_format(annex_type, annex_obj.file.contentType):
+                    term.disabled = True
+                    term.title += translate(' [${formats} required]',
+                                            mapping={'formats': accepted_formats_label(annex_type)},
+                                            domain='PloneMeeting',
+                                            context=context.REQUEST)
 
 
 ItemDuplicationContainedAnnexesVocabularyFactory = ItemDuplicationContainedAnnexesVocabulary()
