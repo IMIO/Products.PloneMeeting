@@ -2,7 +2,7 @@ Changelog
 =========
 
 
-4.2.21rc11 (unreleased)
+4.2.21rc11 (2026-12-10)
 -----------------------
 
 - Content anonymized for some power observers using `MeetingConfig.cssTransforms`
