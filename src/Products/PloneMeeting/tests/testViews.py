@@ -95,6 +95,7 @@ from zope.component import queryMultiAdapter
 from zope.event import notify
 from zope.i18n import translate
 from zope.interface import alsoProvides
+from zope.lifecycleevent import ObjectModifiedEvent
 from zope.viewlet.interfaces import IViewlet
 
 import io
@@ -5497,6 +5498,35 @@ class testViews(PloneMeetingTestCase):
         for state in LIVE_SESSION_STATES:
             session['state'] = state
             self.assertEqual(_may_edit(), [True, True])
+
+    def test_pm_EsignAnnexInSessionKeepsScanIdWhenFileChanged(self):
+        """The scan_id of an annex is removed when its file changed, see
+           events.onAnnexFileChanged, but not when the annex is in an esign session
+           as the scan_id is used to get back the file signed in Paraphéo."""
+        cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2 = \
+            self._setup_esign()
+        annex = self.addAnnex(item, to_sign=True, annexFile=self.annexFilePDF)
+
+        def _change_file():
+            annex.file = self._annex_file_content(self.annexFilePDF)
+            notify(ObjectModifiedEvent(annex))
+
+        # not in a session, the scan_id is removed
+        annex.scan_id = DEFAULT_SCAN_ID
+        _change_file()
+        self.assertIsNone(annex.scan_id)
+        # in a session, the scan_id is kept, in the annex and in the session
+        session_id, session = _add_annexes_to_sign_session(
+            item, [annex], cfg, pod_template, ISignable(item).get_signers())[0]
+        scan_id = annex.scan_id
+        self.assertTrue(scan_id)
+        _change_file()
+        self.assertEqual(annex.scan_id, scan_id)
+        self.assertEqual(session['files'][0]['scan_id'], scan_id)
+        # removed again once the annex is not in a session anymore
+        remove_files_from_session([annex.UID()])
+        _change_file()
+        self.assertIsNone(annex.scan_id)
 
     def test_pm_EsignSignersVocabulary(self):
         """The imio.esign.signers vocabulary is overrided and lists every

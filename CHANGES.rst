@@ -12,6 +12,10 @@ Changelog
   it reached its final WF state is not hidden again when it is set to `advice_given`
   because the item is in a state where the advice can not be given anymore.
   [gbastien]
+- Keep the `scan_id` of an annex in an esign session when its file is changed,
+  it is used to get back the signed file, see `events.onAnnexFileChanged`.
+  Added `esign.utils.get_annex_esign_session`.
+  [gbastien]
 
 
 4.2.29rc21 (2026-12-10)

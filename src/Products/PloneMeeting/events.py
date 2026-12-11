@@ -56,6 +56,7 @@ from Products.PloneMeeting.config import PMMessageFactory as _
 from Products.PloneMeeting.config import ROOT_FOLDER
 from Products.PloneMeeting.config import TOOL_FOLDER_SEARCHES
 from Products.PloneMeeting.content.meeting import IMeeting
+from Products.PloneMeeting.esign.utils import get_annex_esign_session
 from Products.PloneMeeting.indexes import REAL_ORG_UID_PATTERN
 from Products.PloneMeeting.interfaces import IConfigElement
 from Products.PloneMeeting.interfaces import IMeetingContent
@@ -1127,12 +1128,14 @@ def onAnnexFileChanged(annex, event):
          ToolPloneMeeting.pasteItem;
        - if ++add++annex in REQUEST, should not really happen, it means we are adding
          a new annex and defining a scan_id for it (power user);
-       - or annex is signed (it means that we are updating the annex thru the AMQP WS).'''
+       - annex is signed (it means that we are updating the annex thru the AMQP WS);
+       - or annex is in an esign session, the scan_id is used to get back the signed file.'''
     if annex.scan_id and \
        not (annex.REQUEST.get(ITEM_SCAN_ID_NAME, False) or
             annex.REQUEST.get('currentlyPastingItems', False) or
             '/++add++annex' in annex.REQUEST.getURL() or
-            annex.signed):
+            annex.signed or
+            get_annex_esign_session(annex) is not None):
         annex.scan_id = None
 
 

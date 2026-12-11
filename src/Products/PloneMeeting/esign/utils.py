@@ -133,16 +133,20 @@ def get_not_finalized_session_id(annex_uid):
         return session_id
 
 
+def get_annex_esign_session(annex):
+    """Return the esign session p_annex is in, whatever its state, None if it is not in a session."""
+    # do not use get_session_annotation as it would create
+    # the annotation if it does not exist (write on read)
+    annot = IAnnotations(api.portal.get()).get("imio.esign")
+    if annot:
+        return annot["sessions"].get(annot["uids"].get(annex.UID()))
+
+
 def may_change_annex_in_esign_session(annex):
     """May the current user edit or delete p_annex regarding the esign session it is in?
        Not when the session is live in Paraphéo as this would de-synchronize local
        and distant session files, except for a Manager, see imio.esign may_remove_session_files."""
-    # do not use get_session_annotation as it would create
-    # the annotation if it does not exist (write on read)
-    annot = IAnnotations(api.portal.get()).get("imio.esign")
-    if not annot:
-        return True
-    session = annot["sessions"].get(annot["uids"].get(annex.UID()))
+    session = get_annex_esign_session(annex)
     return session is None or may_remove_session_files(session)
 
 
