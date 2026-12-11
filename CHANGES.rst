@@ -498,6 +498,11 @@ Changelog
 - When using `ToolPloneMeeting.advisersConfig.show_advice_on_final_wf_transition`,
   the advice is hidden again when going back from a final WF state if
   `MeetingConfig.defaultAdviceHiddenDuringRedaction` hides it by default.
+  This is never done when going from or to the `advice_given` state: with the default
+  advice WF (`advice_given` is the only final state), the advice is only hidden when
+  it is created, and with a custom advice WF, an advice shown when it reached it's
+  final WF state is not hidden again when it is set to `advice_given` because the item
+  is in a state where the advice can not be given anymore.
   Added `events._update_advice_hidden_during_redaction`.
   [gbastien]
 
