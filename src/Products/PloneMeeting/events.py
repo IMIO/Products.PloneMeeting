@@ -219,7 +219,8 @@ def _update_advice_hidden_during_redaction(advice, item, event):
     '''When using ToolPloneMeeting.advisersConfig 'show_advice_on_final_wf_transition':
        - show the advice when it reaches a final WF state;
        - hide it again when going back from a final WF state, if
-         MeetingConfig.defaultAdviceHiddenDuringRedaction hides it by default.'''
+         MeetingConfig.defaultAdviceHiddenDuringRedaction hides it by default,
+         but never when going from or to the 'advice_given' state.'''
     tool = api.portal.get_tool('portal_plonemeeting')
     adviser_infos = tool.get_extra_adviser_infos().get(advice.advice_group, {})
     # use get in case overrided get_extra_adviser_infos and
@@ -238,9 +239,18 @@ def _update_advice_hidden_during_redaction(advice, item, event):
     if advice.advice_hide_during_redaction is True and \
        event.new_state.id in final_states:
         hidden = False
+    # the 'advice_given' state never hides the advice again:
+    # - with the default advice WF, 'advice_given' is the only final state, the advice
+    #   is only hidden when it is created (MeetingConfig.defaultAdviceHiddenDuringRedaction),
+    #   it is not hidden again when going back from 'advice_given';
+    # - with a custom advice WF, the advice is set to 'advice_given' by the application
+    #   when the item is in a state where the advice can not be given anymore,
+    #   an advice shown because it reached it's final WF state is not hidden again.
     elif advice.advice_hide_during_redaction is False and \
             event.old_state.id in final_states and \
-            event.new_state.id not in final_states:
+            event.new_state.id not in final_states and \
+            event.old_state.id != 'advice_given' and \
+            event.new_state.id != 'advice_given':
         cfg = tool.getMeetingConfig(item)
         if advice.portal_type in cfg.getDefaultAdviceHiddenDuringRedaction():
             hidden = True
