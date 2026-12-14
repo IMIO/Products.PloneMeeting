@@ -2,7 +2,7 @@ Changelog
 =========
 
 
-4.2.29rc22 (unreleased)
+4.2.29rc22 (2026-12-14)
 -----------------------
 
 - When using `ToolPloneMeeting.advisersConfig.show_advice_on_final_wf_transition`,
