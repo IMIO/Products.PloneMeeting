@@ -2655,10 +2655,13 @@ class testViews(PloneMeetingTestCase):
         self.request.form['ajax_load'] = 'dummy'
         searches_items = self.getMeetingFolder().searches_items
 
-        def _zip_names(context, annexes_by_folder=False, annex_uids=None):
+        def _zip_names(context, annexes_by_folder=False, annex_uids=None, include_item_reference=False):
             self.request['form.widgets.annexes_by_folder'] = \
                 self.request.form['form.widgets.annexes_by_folder'] = \
                 [annexes_by_folder and 'true' or 'false']
+            self.request['form.widgets.include_item_reference'] = \
+                self.request.form['form.widgets.include_item_reference'] = \
+                [include_item_reference and 'true' or 'false']
             form = context.restrictedTraverse('@@download-elements-annexes-batch-action')
             form.update()
             self.assertTrue(form.do_apply)
@@ -2703,6 +2706,23 @@ class testViews(PloneMeetingTestCase):
             _zip_names(meeting, annexes_by_folder=True),
             [u'{0}/file_correct-1.pdf'.format(item1_name),
              u'{0}/file_correct.pdf'.format(item1_name),
+             u'Item 2-3/FILE.txt'])
+        # item reference may be included, a "/" in the reference does not create a sub folder
+        self.freezeMeeting(meeting)
+        item1_reference = item1.getItemReference()
+        self.assertTrue('/' in item1_reference)
+        item1_name_with_ref = u'{0}. [{1}] Item 1'.format(
+            item1.getItemNumber(for_display=True), item1_reference.replace('/', '-'))
+        for context in (searches_items, meeting):
+            self.assertEqual(
+                _zip_names(context, include_item_reference=True),
+                [u'{0} - file_correct-1.pdf'.format(item1_name_with_ref),
+                 u'{0} - file_correct.pdf'.format(item1_name_with_ref),
+                 u'Item 2-3 - FILE.txt'])
+        self.assertEqual(
+            _zip_names(meeting, annexes_by_folder=True, include_item_reference=True),
+            [u'{0}/file_correct-1.pdf'.format(item1_name_with_ref),
+             u'{0}/file_correct.pdf'.format(item1_name_with_ref),
              u'Item 2-3/FILE.txt'])
 
         # decision annexes are also listed, only selected annexes are downloaded
@@ -2771,7 +2791,11 @@ class testViews(PloneMeetingTestCase):
         self.request.form['form.widgets.uids'] = meeting.UID()
         searches_meetings = self.getMeetingFolder().searches_meetings
         meeting_name = u'2026-03-12 20h00'
-        self.assertEqual(_zip_names(searches_meetings),
+        # "include_item_reference" is only relevant for items
+        form = searches_meetings.restrictedTraverse('@@download-elements-annexes-batch-action')
+        form.update()
+        self.assertFalse('include_item_reference' in form.fields)
+        self.assertEqual(_zip_names(searches_meetings, include_item_reference=True),
                          [u'{0} - FILE.txt'.format(meeting_name)])
         self.assertEqual(_zip_names(searches_meetings, annexes_by_folder=True),
                          [u'{0}/FILE.txt'.format(meeting_name)])

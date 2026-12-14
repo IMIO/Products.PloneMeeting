@@ -304,6 +304,10 @@ Changelog
   (searches and portlets missing for a user until the cache was invalidated).
   Requires `imio.helpers` 1.3.21+.
   [gbastien]
+- Added option `Include item reference?` to `@@download-elements-annexes-batch-action`
+  when downloading annexes of items (items dashboards and meeting view), the item
+  reference is added to the folder name or filename prefix of the annexes in the Zip file.
+  [gbastien]
 
 4.2.28.24 (2026-09-30)
 ----------------------
