@@ -20,6 +20,9 @@ Changelog
   when downloading annexes of items (items dashboards and meeting view), the item
   reference is added to the folder name or filename prefix of the annexes in the Zip file.
   [gbastien]
+- Fixed `PMSignersAdapter.get_signers` that sorted the signers on the signature number
+  as a string, so signature number `10` was before `2`, it is now sorted as a number.
+  [gbastien]
 
 
 4.2.29rc21 (2026-12-10)

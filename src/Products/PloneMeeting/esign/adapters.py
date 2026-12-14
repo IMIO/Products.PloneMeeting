@@ -85,7 +85,8 @@ class PMSignersAdapter(SignableAdapter):
         # can not have several same userid or email
         userids = {}
         emails = {}
-        for signature_number, signer_info in sorted(signer_infos.items()):
+        # signature numbers are strings, sort them as numbers so "10" comes after "2"
+        for signature_number, signer_info in sorted(signer_infos.items(), key=lambda x: int(x[0])):
             userid = email = ''
             # a held_position to get a userid is mandatory
             if not signer_info["held_position"]:

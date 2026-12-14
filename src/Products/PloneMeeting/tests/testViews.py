@@ -5309,6 +5309,24 @@ class testViews(PloneMeetingTestCase):
             get_item_esign_signatories(item, from_group_in_charge=True)['1']['name'],
             'GroupInChargeName1')
 
+    def test_pm_EsignGetSignersSortedOnSignatureNumber(self):
+        """Signers returned by ISignable.get_signers are sorted on the signature
+           number as a number, signature numbers are strings and "10" is after "2"."""
+        cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2 = \
+            self._setup_esign()
+        signers = ISignable(item).get_signers()
+        self.assertEqual([signer['signature_number'] for signer in signers], ['1', '2'])
+        self.assertEqual([signer['userid'] for signer in signers], ['pmReviewer1', 'pmReviewer2'])
+        # held_pos1 is now the signature number "10"
+        certified = cfg.getCertifiedSignatures()
+        certified[0]['signatureNumber'] = '10'
+        cfg.setCertifiedSignatures(certified)
+        pod_template.esign_signers_expr = \
+            "python: utils.get_item_esign_signatories(context, signature_numbers=['2', '10'])"
+        signers = ISignable(item).get_signers()
+        self.assertEqual([signer['signature_number'] for signer in signers], ['2', '10'])
+        self.assertEqual([signer['userid'] for signer in signers], ['pmReviewer2', 'pmReviewer1'])
+
     def test_pm_EsignSessionETag(self):
         """The "esignsession" etag is the last_update of the sessions
            the files of the element are in."""
