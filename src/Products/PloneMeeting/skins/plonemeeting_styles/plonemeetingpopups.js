@@ -404,6 +404,25 @@ function addAdvicesBatchAction(){
   });
 }
 
+// in the "Store POD template as annex" batch action, the displayed signers and eSign fields
+// depend on the selected POD template, when another POD template is selected, the overlay is
+// closed then opened again for the selected POD template, like when clicking the batch action button
+$(document).on('change', 'select#form-widgets-pod_template', function () {
+  var overlay = $(this).closest('.overlay-ajax');
+  var api = overlay.overlay();
+  // the dashboard form the overlay was opened from
+  var ba_form = overlay.data('pbo').source;
+  var pod_template = $('<input type="hidden" name="form.widgets.pod_template" />').val(this.value);
+  // wait until the overlay and its mask are closed, then post the dashboard form again
+  // with the selected POD template, the inputs are serialized when the button is clicked
+  $(api).one('onClose', function () {
+    ba_form.append(pod_template);
+    ba_form.find('.batch-action-but').click();
+    pod_template.remove();
+  });
+  api.close();
+});
+
 function editAnnex(){
   $('a.link-overlay-pm-annex').prepOverlay({
         subtype: 'ajax',

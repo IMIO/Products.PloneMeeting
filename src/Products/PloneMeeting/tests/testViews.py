@@ -5087,6 +5087,72 @@ class testViews(PloneMeetingTestCase):
             self.assertEqual(
                 [brain.UID for brain in self.catalog(scan_id=annex.scan_id)], [annex.UID()])
 
+    def test_pm_MeetingStoreItemsPodTemplateAsAnnexBatchActionEsignSelectedPodTemplate(self):
+        """The signers and eSign fields of the batch action are computed for the POD template
+           selected in the form, the form is submitted again when another POD template is selected,
+           the first POD template is used when the form is displayed the first time."""
+        cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2 = \
+            self._setup_esign()
+        set_esign_registry_enabled(True)
+        # the batch action does not use the template_uid/output_format of the request
+        self.request.form.pop('template_uid')
+        self.request.form.pop('output_format')
+        # a second POD template only signed by the signature number "2"
+        self.changeUser('admin')
+        pod_template2 = self.create(
+            'ConfigurablePODTemplate',
+            title='Item template 2',
+            pod_formats=['pdf'],
+            pod_portal_types=[cfg.getItemTypeName()],
+            store_as_annex=annex_type.UID(),
+            esign_signers_expr="python: utils.get_item_esign_signatories(context, signature_numbers=['2'])")
+        template2_value = '{0}__output_format__pdf'.format(pod_template2.getId())
+        cfg.setMeetingItemTemplatesToStoreAsAnnex(
+            ['itemTemplate__output_format__pdf', 'itemTemplate__output_format__odt', template2_value])
+        self.changeUser('pmManager')
+        self.request.form['form.widgets.uids'] = item.UID()
+
+        def _form(selected=None):
+            if selected is not None:
+                # the select widget submits a list
+                self.request.form['form.widgets.pod_template'] = [selected]
+            form = meeting.restrictedTraverse('@@store-items-template-as-annex-batch-action')
+            # the "annexes" field vocabulary uses the brains of the published form
+            self.request['PUBLISHED'] = form
+            form.update()
+            return form
+
+        # first term by default, the first POD template as ODT, eSign is only available for PDF
+        form = _form()
+        self.assertEqual(form.pod_template, pod_template)
+        self.assertEqual(form.output_format, 'odt')
+        self.assertFalse(form.show_esign)
+        self.assertFalse('add_to_sign_session' in form.fields)
+        # select the first POD template as PDF
+        form = _form('itemTemplate__output_format__pdf')
+        self.assertEqual(form.pod_template, pod_template)
+        self.assertEqual(form.output_format, 'pdf')
+        self.assertTrue(form.show_esign)
+        self.assertTrue('add_to_sign_session' in form.fields)
+        self.assertEqual([signer['userid'] for signer in form.signers], ['pmReviewer1', 'pmReviewer2'])
+        # select the second POD template, signers are computed with its esign_signers_expr
+        form = _form(template2_value)
+        self.assertEqual(form.pod_template, pod_template2)
+        self.assertTrue(form.show_esign)
+        self.assertEqual([signer['userid'] for signer in form.signers], ['pmReviewer2'])
+        # a value that is not selectable is ignored, the first term is used
+        form = _form('unknown__output_format__pdf')
+        self.assertEqual(form.pod_template, pod_template)
+        self.assertEqual(form.output_format, 'odt')
+        # the form may be displayed without selected items, when it is not opened
+        # in an overlay, "Cancel" redirects to the form itself without items
+        self.request.form['form.widgets.uids'] = u''
+        form = _form('itemTemplate__output_format__pdf')
+        self.assertFalse(form.brains)
+        self.assertEqual(form.pod_template, pod_template)
+        self.assertFalse(form.show_esign)
+        self.assertTrue(form.render())
+
     def test_pm_RecreateEsignSession(self):
         """Test the @@recreate-session view especially custom data."""
         cfg, annex_type, pod_template, pod_template_uid, item, meeting, held_pos1, held_pos2 = \

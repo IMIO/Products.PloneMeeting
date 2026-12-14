@@ -147,8 +147,8 @@ def compute_signers(obj, pod_template):
     if esign_enabled:
         try:
             # raw signers
-            raw_signers = ISignable(obj).get_raw_signers()
-            signers = ISignable(obj).get_signers()
+            raw_signers = ISignable(obj).get_raw_signers(pod_template=pod_template)
+            signers = ISignable(obj).get_signers(pod_template=pod_template)
         except ValueError as msg:
             signers_error_msg = msg
     return signers, raw_signers, signers_error_msg, esign_enabled, \
@@ -222,16 +222,35 @@ class MeetingStoreItemsPodTemplateAsAnnexBatchActionForm(BaseBatchActionForm):
             context=self.request)
         return descr
 
+    def _selected_pod_template_value(self):
+        """The POD template selected in the form, the overlay is opened again with
+           the selected POD template when another one is selected (see plonemeetingpopups.js),
+           or the default one when the form is displayed the first time."""
+        values = get_vocab_values(
+            self.context,
+            'Products.PloneMeeting.vocabularies.itemtemplatesstorableasannexvocabulary')
+        selected = self.request.form.get('form.widgets.pod_template') or []
+        # the select widget submits a list
+        if not hasattr(selected, '__iter__'):
+            selected = [selected]
+        selected = [value for value in selected if value in values]
+        if selected:
+            return selected[0]
+        return pod_template_default(self.context)
+
     def _update(self):
         self.signers = []
         self.raw_signers = {}
         brains = self.brains
         self.esign_enabled = False
         self.signers_error_msg = None
+        # the form may be displayed without selected items, when it is not opened
+        # in an overlay, "Cancel" redirects to the form itself without items
+        self.pod_template, self.output_format = get_pod_template_infos(
+            self._selected_pod_template_value(), self.cfg)
+        self.annex_type = uuidToObject(self.pod_template.store_as_annex, unrestricted=True)
         if self.brains:
             item = brains[0].getObject()
-            self.pod_template, self.output_format = get_pod_template_infos(
-                pod_template_default(self.context), self.cfg)
             self.signers, self.raw_signers, self.signers_error_msg, \
                 self.esign_enabled, self.annex_type = compute_signers(item, self.pod_template)
 

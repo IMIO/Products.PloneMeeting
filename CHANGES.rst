@@ -5,7 +5,14 @@ Changelog
 4.2.29rc23 (unreleased)
 -----------------------
 
-- Nothing changed yet.
+- In the `@@store-items-template-as-annex-batch-action` (meeting view), the signers
+  and eSign fields are computed for the selected POD template, they were always computed
+  for the first POD template.  When another POD template is selected, the overlay is closed
+  and opened again for the selected POD template, see `plonemeetingpopups.js`.
+  `batchactions.compute_signers` passes the POD template to `ISignable.get_signers`.
+  The form no more fails with an `AttributeError` when displayed without selected items,
+  when it is not opened in an overlay, `Cancel` redirects to the form itself without items.
+  [gbastien]
 
 
 4.2.29rc22 (2026-12-14)
