@@ -40,6 +40,7 @@ from Products.PloneMeeting.content.advice import _advice_type_default
 from Products.PloneMeeting.content.meeting import IMeeting
 from Products.PloneMeeting.esign.utils import get_session_title
 from Products.PloneMeeting.ftw_labels.utils import filter_access_global_labels
+from Products.PloneMeeting.interfaces import IMeetingDashboardBatchActionsMarker
 from Products.PloneMeeting.interfaces import IMeetingItem
 from Products.PloneMeeting.utils import _add_advice
 from Products.PloneMeeting.utils import addDataChange
@@ -790,6 +791,7 @@ class PMDownloadElementsAnnexesBatchActionForm(PMElementsAnnexesMixin,
        Annexes are stored in a folder or prefixed by the element name, see _element_name."""
 
     annexes_vocabulary = u"Products.PloneMeeting.vocabularies.download_annexes_vocabulary"
+    include_item_reference = False
 
     def __init__(self, context, request):
         super(PMDownloadElementsAnnexesBatchActionForm, self).__init__(context, request)
@@ -800,16 +802,37 @@ class PMDownloadElementsAnnexesBatchActionForm(PMElementsAnnexesMixin,
         """ """
         return "download-annexes" in self.cfg.getEnabledAnnexesBatchActions()
 
+    def _update(self):
+        """Add the "include_item_reference" field when selected elements are items,
+           so everywhere but on the meetings dashboard."""
+        super(PMDownloadElementsAnnexesBatchActionForm, self)._update()
+        if not IMeetingDashboardBatchActionsMarker.providedBy(self.context):
+            self.fields += Fields(
+                schema.Bool(__name__='include_item_reference',
+                            title=_(u'title_include_item_reference'),
+                            description=_(u'descr_include_item_reference'),
+                            default=False,
+                            required=False))
+            self.fields["include_item_reference"].widgetFactory = RadioFieldWidget
+
+    def _apply(self, **data):
+        """ """
+        self.include_item_reference = bool(data.get('include_item_reference'))
+        return super(PMDownloadElementsAnnexesBatchActionForm, self)._apply(**data)
+
     def _element_name(self, element):
         """Name used as folder name or filename prefix in the Zip file:
            - for a meeting, the meeting date in an orderable way,
              like "2026-03-12 20h00";
            - for an item, the title prepended with the item number
-             when the item is in a meeting, like "12. Item title"."""
+             when the item is in a meeting, like "12. Item title",
+             and with the item reference when "include_item_reference",
+             like "12. [Ref. 20260312/12] Item title"."""
         if IMeeting.providedBy(element):
             return safe_unicode(element.date.strftime('%Y-%m-%d %Hh%M'))
         if IMeetingItem.providedBy(element):
-            return safe_unicode(element.Title(withItemNumber=True))
+            return safe_unicode(element.Title(
+                withItemNumber=True, withItemReference=self.include_item_reference))
         return safe_unicode(element.Title())
 
     def _zip_folder_name(self, element):

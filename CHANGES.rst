@@ -16,6 +16,10 @@ Changelog
   it is used to get back the signed file, see `events.onAnnexFileChanged`.
   Added `esign.utils.get_annex_esign_session`.
   [gbastien]
+- Added option `Include item reference?` to `@@download-elements-annexes-batch-action`
+  when downloading annexes of items (items dashboards and meeting view), the item
+  reference is added to the folder name or filename prefix of the annexes in the Zip file.
+  [gbastien]
 
 
 4.2.29rc21 (2026-12-10)
