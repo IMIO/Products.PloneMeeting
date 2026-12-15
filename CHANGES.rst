@@ -2,7 +2,7 @@ Changelog
 =========
 
 
-4.2.29rc23 (unreleased)
+4.2.29rc23 (2026-12-15)
 -----------------------
 
 - In the `@@store-items-template-as-annex-batch-action` (meeting view), the signers
