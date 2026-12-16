@@ -2,7 +2,7 @@ Changelog
 =========
 
 
-4.2.28.25 (unreleased)
+4.2.28.25 (2026-12-16)
 ----------------------
 
 - Registered `download-elements-annexes-batch-action` (`PMDownloadElementsAnnexesBatchActionForm`
