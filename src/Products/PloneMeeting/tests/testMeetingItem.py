@@ -7823,8 +7823,10 @@ class testMeetingItem(PloneMeetingTestCase):
               'replace_new_content': 'Data were hidden',
               'replace_new_css_class': 'pm-anonymized',
               'powerobservers': ['powerobservers']}, ))
+        # cfg2 items are not created in 'itemcreated' when this validation level is disabled
         self._setPowerObserverStates(
-            cfg=cfg2, observer_type='restrictedpowerobservers', states=('itemcreated', ))
+            cfg=cfg2, observer_type='restrictedpowerobservers',
+            states=(cfg2.getItemWorkflow(True).initial_state, ))
         self._addPrincipalToGroup(
             'restrictedpowerobserver1', '{0}_restrictedpowerobservers'.format(cfg2_id))
         self.setMeetingConfig(cfg2_id)
