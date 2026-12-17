@@ -2,7 +2,7 @@ Changelog
 =========
 
 
-4.2.29rc24 (unreleased)
+4.2.29rc24 (2026-12-17)
 -----------------------
 
 - Fixed test `test_pm_CssTransformsSearchableText` when `itemcreated` item
