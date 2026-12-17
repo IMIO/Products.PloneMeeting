@@ -5,7 +5,10 @@ Changelog
 4.2.29rc24 (unreleased)
 -----------------------
 
-- Nothing changed yet.
+- Fixed test `test_pm_CssTransformsSearchableText` when `itemcreated` item
+  validation level is disabled in `meetingConfig2` (`Products.MeetingLiege`),
+  restricted power observers access the item in the item WF initial state.
+  [gbastien]
 
 
 4.2.29rc23 (2026-12-15)
