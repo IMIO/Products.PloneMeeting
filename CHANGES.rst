@@ -147,10 +147,12 @@ Changelog
 - Disable link integrity checks globally (checks done when removing elements)
   when installing and in the upgrade step to `4218.1`.
   [gbastien]
-- Added upgrade step to `4218.1` that runs upgrade steps `4217` to `4217.4`
+- Added upgrade step to `4218.1` that runs upgrade steps `4217` to `4217.5`
   and `Migrate_To_4218._configureExtraAllowedContentForCKeditor` for sites
   migrated with the first version of the upgrade step to `4218` (`4217` to `4218`)
   that did not run these steps added after.
+  These steps are only run when the upgrade starts from `4218`, a site upgraded
+  from a lower version just ran them.
   Fixed upgrade step to `4217` that was calling `migrate_to_4216.migrate`.
   [gbastien]
 - Speed up the check that an annex is not already in an esign session not
