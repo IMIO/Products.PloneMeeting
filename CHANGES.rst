@@ -5,7 +5,19 @@ Changelog
 4.2.21rc13 (unreleased)
 -----------------------
 
-- Nothing changed yet.
+- Added option `Include item reference?` to `@@download-elements-annexes-batch-action`
+  when downloading annexes of items (items dashboards and meeting view), the item
+  reference is added to the folder name or filename prefix of the annexes in the Zip file.
+  [gbastien]
+- Fixed test `test_pm_CssTransformsSearchableText` when `itemcreated` item
+  validation level is disabled in `meetingConfig2` (`Products.MeetingLiege`),
+  restricted power observers access the item in the item WF initial state.
+  [gbastien]
+- Keep fields `MeetingItem.meetingManagersNotes`, `MeetingItem.meetingManagersNotesSuite`,
+  `MeetingItem.meetingManagersNotesEnd`, `MeetingItem.pollTypeObservations` and
+  `MeetingItem.itemInitiator` when an item is created from an item template
+  (added to `config.EXTRA_COPIED_FIELDS_FROM_ITEM_TEMPLATE`).
+  [gbastien]
 
 
 4.2.21rc12 (2026-12-11)

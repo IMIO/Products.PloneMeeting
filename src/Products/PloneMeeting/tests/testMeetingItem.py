@@ -6245,6 +6245,11 @@ class testMeetingItem(PloneMeetingTestCase):
         itemTemplate.setInAndOutMoves('<p>in-out</p>')
         itemTemplate.setNotes('<p>notes</p>')
         itemTemplate.setInternalNotes('<p>internal-notes</p>')
+        itemTemplate.setMeetingManagersNotes('<p>mm-notes</p>')
+        itemTemplate.setMeetingManagersNotesSuite('<p>mm-notes-suite</p>')
+        itemTemplate.setMeetingManagersNotesEnd('<p>mm-notes-end</p>')
+        itemTemplate.setPollTypeObservations('<p>poll-type-obs</p>')
+        itemTemplate.setItemInitiator((self.developers_uid, ))
 
         # create an item from an item template
         self.changeUser('pmCreator1')
@@ -6260,6 +6265,11 @@ class testMeetingItem(PloneMeetingTestCase):
         self.assertTrue('inAndOutMoves' in EXTRA_COPIED_FIELDS_FROM_ITEM_TEMPLATE)
         self.assertTrue('notes' in EXTRA_COPIED_FIELDS_FROM_ITEM_TEMPLATE)
         self.assertTrue('internalNotes' in EXTRA_COPIED_FIELDS_FROM_ITEM_TEMPLATE)
+        self.assertTrue('meetingManagersNotes' in EXTRA_COPIED_FIELDS_FROM_ITEM_TEMPLATE)
+        self.assertTrue('meetingManagersNotesSuite' in EXTRA_COPIED_FIELDS_FROM_ITEM_TEMPLATE)
+        self.assertTrue('meetingManagersNotesEnd' in EXTRA_COPIED_FIELDS_FROM_ITEM_TEMPLATE)
+        self.assertTrue('pollTypeObservations' in EXTRA_COPIED_FIELDS_FROM_ITEM_TEMPLATE)
+        self.assertTrue('itemInitiator' in EXTRA_COPIED_FIELDS_FROM_ITEM_TEMPLATE)
 
         self.assertEqual(itemTemplate.getObservations(),
                          itemFromTemplate.getObservations())
@@ -6269,6 +6279,11 @@ class testMeetingItem(PloneMeetingTestCase):
                          itemFromTemplate.getNotes())
         self.assertEqual(itemTemplate.getInternalNotes(),
                          itemFromTemplate.getInternalNotes())
+        self.assertEqual(itemFromTemplate.getMeetingManagersNotes(), '<p>mm-notes</p>')
+        self.assertEqual(itemFromTemplate.getMeetingManagersNotesSuite(), '<p>mm-notes-suite</p>')
+        self.assertEqual(itemFromTemplate.getMeetingManagersNotesEnd(), '<p>mm-notes-end</p>')
+        self.assertEqual(itemFromTemplate.getPollTypeObservations(), '<p>poll-type-obs</p>')
+        self.assertEqual(itemFromTemplate.getItemInitiator(), (self.developers_uid, ))
 
     def test_pm_CopiedFieldsWhenDuplicatedAsRecurringItem(self):
         '''Test that relevant fields are kept when an item is created as a recurring item.
@@ -8069,8 +8084,10 @@ class testMeetingItem(PloneMeetingTestCase):
               'replace_new_content': 'Data were hidden',
               'replace_new_css_class': 'pm-anonymized',
               'powerobservers': ['powerobservers']}, ))
+        # cfg2 items are not created in 'itemcreated' when this validation level is disabled
         self._setPowerObserverStates(
-            cfg=cfg2, observer_type='restrictedpowerobservers', states=('itemcreated', ))
+            cfg=cfg2, observer_type='restrictedpowerobservers',
+            states=(cfg2.getItemWorkflow(True).initial_state, ))
         self._addPrincipalToGroup(
             'restrictedpowerobserver1', '{0}_restrictedpowerobservers'.format(cfg2_id))
         self.setMeetingConfig(cfg2_id)
