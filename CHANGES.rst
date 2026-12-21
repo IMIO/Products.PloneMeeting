@@ -9,6 +9,11 @@ Changelog
   validation level is disabled in `meetingConfig2` (`Products.MeetingLiege`),
   restricted power observers access the item in the item WF initial state.
   [gbastien]
+- Keep fields `MeetingItem.meetingManagersNotes`, `MeetingItem.meetingManagersNotesSuite`,
+  `MeetingItem.meetingManagersNotesEnd`, `MeetingItem.pollTypeObservations` and
+  `MeetingItem.itemInitiator` when an item is created from an item template
+  (added to `config.EXTRA_COPIED_FIELDS_FROM_ITEM_TEMPLATE`).
+  [gbastien]
 
 
 4.2.28.25 (2026-12-16)
