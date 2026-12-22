@@ -122,15 +122,16 @@ class PMSessionFilesView(SessionFilesView):
             translate(child_infos_view.get_tag_title_for('signed', element),
                       domain='collective.iconifiedcategory', context=self.request))
 
-        more_infos_link = "&nbsp;<a href='{0}/@@categorized-annexes'>" \
-            "<img style='vertical-align: middle;' src='{1}/++resource++collective.iconifiedcategory.images" \
-            "/more_infos.png' /> <span>{2}</span></a>".format(
+        # only the icon is displayed, like for the "remove from session" action, label is the icon title
+        more_infos_link = u"&nbsp;<a href='{0}/@@categorized-annexes'>" \
+            u"<img style='vertical-align: middle;' src='{1}/++resource++collective.iconifiedcategory.images" \
+            u"/more_infos.png' title='{2}' /></a>".format(
             ctx.absolute_url(),
             api.portal.get().absolute_url(),
-            translate(
+            escape(translate(
                 "More infos",
                 domain="collective.iconifiedcategory",
-                context=self.request), )
+                context=self.request)))
 
         descr = self._get_file_link_descr(ctx, obj)
 

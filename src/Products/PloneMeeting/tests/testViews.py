@@ -4956,6 +4956,9 @@ class testViews(PloneMeetingTestCase):
             actions_index <
             result.index("{0}/@@categorized-annexes".format(item.absolute_url()), actions_index) <
             result.index(remove_url, actions_index))
+        # both actions are displayed as an icon with the label as title
+        self.assertIn(u"/more_infos.png' title='More infos' /></a>", result)
+        self.assertIn(u"title='Remove item from esign session' /></a>", result)
         self.changeUser('pmReviewer1')
         self.assertFalse(self.hasPermission(WriteMarginalNotes, stored_annex))
         self.assertNotIn(remove_url, view(0))

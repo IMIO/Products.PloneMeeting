@@ -5,7 +5,9 @@ Changelog
 4.2.29rc26 (unreleased)
 -----------------------
 
-- Nothing changed yet.
+- In the `Files` column of the `@@parapheo` view, display the `More infos` action
+  as an icon with the label on hover, like the `Remove item from esign session` action.
+  [gbastien]
 
 
 4.2.29rc25 (2026-12-22)
