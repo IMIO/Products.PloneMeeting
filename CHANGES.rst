@@ -2,7 +2,7 @@ Changelog
 =========
 
 
-4.2.29rc25 (unreleased)
+4.2.29rc25 (2026-12-22)
 -----------------------
 
 - Keep fields `MeetingItem.meetingManagersNotes`, `MeetingItem.meetingManagersNotesSuite`,
