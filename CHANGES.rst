@@ -14,6 +14,15 @@ Changelog
   `MeetingItem.itemInitiator` when an item is created from an item template
   (added to `config.EXTRA_COPIED_FIELDS_FROM_ITEM_TEMPLATE`).
   [gbastien]
+- Added item mail notification `itemValidated` to warn `MeetingManagers` when an
+  item has been validated.  It is not sent when an item is sent back to `validated`
+  (removed from a meeting for example) or automatically validated (recurring items
+  and duplicated items).
+  Mail notification `lateItem` is now managed together with `itemValidated`
+  in `MeetingItem._sendItemValidatedMailIfRelevant` (was in
+  `MeetingItemWorkflowActions.doValidate`), when both are enabled, only `lateItem`
+  is sent for a late item.
+  [gbastien]
 
 
 4.2.28.25 (2026-12-16)

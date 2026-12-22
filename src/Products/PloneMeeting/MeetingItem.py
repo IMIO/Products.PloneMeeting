@@ -850,13 +850,7 @@ class MeetingItemWorkflowActions(object):
     security.declarePrivate('doValidate')
 
     def doValidate(self, stateChange):
-        # If it is a "late" item, we must potentially send a mail to warn MeetingManagers.
-        preferredMeetingUID = self.context.getPreferredMeeting()
-        if preferredMeetingUID != ITEM_NO_PREFERRED_MEETING_VALUE:
-            meeting = uuidToObject(preferredMeetingUID)
-            if meeting and self.context.wfConditions().isLateFor(meeting):
-                return sendMailIfRelevant(
-                    self.context, 'lateItem', 'meetingmanagers', isSuffix=True)
+        pass
 
     def _forceInsertNormal(self):
         """ """
@@ -5341,6 +5335,7 @@ class MeetingItem(OrderedBaseFolder, BrowserDefaultMixin):
         self._sendAdviceToGiveMailIfRelevant(old_review_state, new_review_state)
         self._sendCopyGroupsMailIfRelevant(old_review_state, new_review_state)
         self._sendRestrictedCopyGroupsMailIfRelevant(old_review_state, new_review_state)
+        self._sendItemValidatedMailIfRelevant(old_review_state, new_review_state)
         # send e-mail to group suffix
         # both notitifications may be enabled in configuration to manage when item
         # back to itemcreated from presented (when using WFA
@@ -5474,6 +5469,28 @@ class MeetingItem(OrderedBaseFolder, BrowserDefaultMixin):
             plone_group_ids.append(plone_group_id)
         if plone_group_ids:
             return sendMailIfRelevant(self, 'restrictedCopyGroups', plone_group_ids, isGroupIds=True)
+
+    def _sendItemValidatedMailIfRelevant(self, old_review_state, new_review_state):
+        '''A transition was fired on self, warn MeetingManagers if item was just validated.
+           For a late item, "lateItem" is sent instead of "itemValidated" if it is enabled.'''
+        # ignore items automatically validated by a MeetingManager action,
+        # recurring items inserted into a meeting and duplicated items
+        if new_review_state != 'validated' or \
+           hasattr(self, 'isRecurringItem') or \
+           self.REQUEST.get('duplicating_and_validating_item', False):
+            return
+        # ignore items sent back to "validated", like when removed from a meeting
+        tool = api.portal.get_tool('portal_plonemeeting')
+        cfg = tool.getMeetingConfig(self)
+        if old_review_state not in cfg.getItemWFValidationLevels(data='state') and \
+           not old_review_state.endswith('_waiting_advices'):
+            return
+        event = 'itemValidated'
+        if 'lateItem' in cfg.getMailItemEvents():
+            meeting = self.getPreferredMeeting(theObject=True)
+            if meeting and self.wfConditions().isLateFor(meeting):
+                event = 'lateItem'
+        return sendMailIfRelevant(self, event, 'meetingmanagers', isSuffix=True)
 
     def _get_proposing_group_suffix_notified_user_ids_for_review_state(
             self,
