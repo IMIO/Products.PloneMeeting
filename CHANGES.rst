@@ -2,7 +2,7 @@ Changelog
 =========
 
 
-4.2.21rc13 (unreleased)
+4.2.21rc13 (2026-12-22)
 -----------------------
 
 - Added option `Include item reference?` to `@@download-elements-annexes-batch-action`
