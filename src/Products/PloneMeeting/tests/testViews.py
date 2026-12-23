@@ -4917,6 +4917,10 @@ class testViews(PloneMeetingTestCase):
         self.assertTrue(
             result.index(stored_annex.absolute_url()) <
             result.index(annex2.absolute_url()))
+        # item is displayed once above its annexes
+        self.assertEqual(len(view.files), 2)
+        self.assertEqual(result.count("session-files-context"), 1)
+        self.assertEqual(result.count("href='{0}'".format(item.absolute_url())), 1)
         # item reference is displayed by the @@static-infos view like in the dashboards
         # when it is displayed on the item view
         self.assertTrue(item.adapted().show_item_reference())
@@ -5185,7 +5189,7 @@ class testViews(PloneMeetingTestCase):
         form = self.portal.restrictedTraverse('@@esign-session-recreate-form')
         item.setItemReference('Ref. 1')
         self.assertIn(u'[Ref. 1] {0}'.format(item.Title()),
-                      form.get_file_link(item, get_annexes(item)[0]))
+                      form.get_context_link(item))
         # let one files in old session
         old_files_uids = [f["uid"] for f in session0["files"][:-1]]
         self.request.form["file_uids"] = json.dumps(old_files_uids)

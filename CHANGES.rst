@@ -8,6 +8,10 @@ Changelog
 - In the `Files` column of the `@@parapheo` view, display the `More infos` action
   as an icon with the label on hover, like the `Remove item from esign session` action.
   [gbastien]
+- In the `Files` column of the `@@parapheo` view and in the recreate session form,
+  display the item or meeting once above its numbered annexes instead of repeating
+  it for every annex. Requires `imio.esign` 1.1.3.
+  [gbastien]
 
 
 4.2.29rc25 (2026-12-22)
