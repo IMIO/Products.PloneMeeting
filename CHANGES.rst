@@ -5,7 +5,15 @@ Changelog
 4.2.21rc14 (unreleased)
 -----------------------
 
-- Nothing changed yet.
+- Added item mail notification `itemValidated` to warn `MeetingManagers` when an
+  item has been validated.  It is not sent when an item is sent back to `validated`
+  (removed from a meeting for example) or automatically validated (recurring items
+  and duplicated items).
+  Mail notification `lateItem` is now managed together with `itemValidated`
+  in `MeetingItem._sendItemValidatedMailIfRelevant` (was in
+  `MeetingItemWorkflowActions.doValidate`), when both are enabled, only `lateItem`
+  is sent for a late item.
+  [gbastien]
 
 
 4.2.21rc13 (2026-12-22)

@@ -10397,19 +10397,80 @@ class testMeetingItem(PloneMeetingTestCase):
             uuidToObject(itemCfg2.UID(), query={'internal_number': 50}).internal_number, 50)
 
     def test_pm_ItemMailNotificationLateItem(self):
-        """Test the "lateItem" notification."""
+        """Test the "lateItem" notification, it replaces "itemValidated" for a late item."""
         cfg = self.meetingConfig
-        cfg.setMailItemEvents(('lateItem', ))
         self.changeUser('pmManager')
         meeting = self.create('Meeting')
         self.freezeMeeting(meeting)
-        item = self.create('MeetingItem', preferredMeeting=meeting.UID())
         self.request['debug_sendMailIfRelevant'] = True
-        self.changeUser('pmReviewer1')
-        recipients, subject, body = item.wfActions().doValidate(None)
+        cfg_title = safe_unicode(cfg.Title())
+        late_subject = u'%s - A "late" item has been validated.' % cfg_title
+        validated_subject = u'%s - An item has been validated - My item' % cfg_title
+
+        def _check(events, preferred_meeting, expected_subject):
+            """Validate a new item and check the sent notification."""
+            cfg.setMailItemEvents(events)
+            self.request['debug_sendMailIfRelevant_result'] = None
+            item = self.create('MeetingItem', title='My item', preferredMeeting=preferred_meeting)
+            self.validateItem(item)
+            result = self.request['debug_sendMailIfRelevant_result']
+            if expected_subject is None:
+                self.assertIsNone(result)
+            else:
+                self.assertEqual(result[0], [u'M. PMManager <pmmanager@plonemeeting.org>'])
+                self.assertEqual(result[1], expected_subject)
+
+        # late item
+        _check(('lateItem', ), meeting.UID(), late_subject)
+        _check(('lateItem', 'itemValidated'), meeting.UID(), late_subject)
+        _check(('itemValidated', ), meeting.UID(), validated_subject)
+        # not a late item
+        _check(('lateItem', ), ITEM_NO_PREFERRED_MEETING_VALUE, None)
+        _check(('lateItem', 'itemValidated'), ITEM_NO_PREFERRED_MEETING_VALUE, validated_subject)
+
+    def test_pm_ItemMailNotificationItemValidated(self):
+        """Test the "itemValidated" notification."""
+        cfg = self.meetingConfig
+        self.request['debug_sendMailIfRelevant'] = True
+        self.request['debug_sendMailIfRelevant_result'] = None
+        self.changeUser('pmCreator1')
+        item = self.create('MeetingItem')
+        item2 = self.create('MeetingItem')
+        # not enabled
+        self.validateItem(item2)
+        self.assertIsNone(self.request['debug_sendMailIfRelevant_result'])
+        # enabled, MeetingManagers are warned
+        cfg.setMailItemEvents(('itemValidated', ))
+        self.validateItem(item)
+        recipients, subject, body = self.request['debug_sendMailIfRelevant_result']
         self.assertEqual(recipients, [u'M. PMManager <pmmanager@plonemeeting.org>'])
-        self.assertEqual(subject, u'%s - A "late" item has been validated.' %
-                         safe_unicode(cfg.Title()))
+        self.assertEqual(subject, u'%s - An item has been validated - %s' %
+                         (safe_unicode(cfg.Title()), safe_unicode(item.Title())))
+        self.assertTrue(item.absolute_url() in body)
+
+        # following actions are done by "siteadmin"
+        # because user doing the action is never notified
+        self.changeUser('siteadmin')
+        self.request['debug_sendMailIfRelevant_result'] = None
+        # not sent for recurring items inserted into the meeting
+        meeting = self.create('Meeting')
+        self.assertTrue(meeting.get_items())
+        self.assertIsNone(self.request['debug_sendMailIfRelevant_result'])
+        # not sent when item is sent back to "validated"
+        self.presentItem(item)
+        self.do(item, 'backToValidated')
+        self.assertEqual(item.query_state(), 'validated')
+        self.assertIsNone(self.request['debug_sendMailIfRelevant_result'])
+        # not sent when item is automatically duplicated and validated
+        new_item = item.wfActions()._duplicateAndValidate(
+            cloneEventAction='create_from_postponed_next_meeting')
+        self.assertEqual(new_item.query_state(), 'validated')
+        self.assertIsNone(self.request['debug_sendMailIfRelevant_result'])
+        # sent when validated from a "waiting_advices" state,
+        # transition "validate" is not triggered in this case
+        self.assertTrue(
+            item._sendItemValidatedMailIfRelevant('proposed_waiting_advices', 'validated'))
+        self.assertIsNotNone(self.request['debug_sendMailIfRelevant_result'])
 
     def test_pm_send_powerobservers_mail_if_relevant(self):
         """Test the "late_item_in_meeting" notification to powerobservers."""
