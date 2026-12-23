@@ -103,17 +103,17 @@ class PMSessionFilesView(SessionFilesView):
             return u""
         return item.restrictedTraverse('@@static-infos')(visibleColumns=visible_columns)
 
-    def get_file_link(self, ctx, obj):
+    def get_context_link(self, ctx):
+        """Item (with labels and reference) or meeting, displayed once above its files."""
         if ctx.getTagName() == 'MeetingItem':
-            pretty_link = ctx.getPrettyLink(
-                contentValue=ctx.Title(withItemNumber=True, withMeetingDate=True))
-            item_infos = self._get_item_static_infos(ctx)
-
+            return ctx.getPrettyLink(
+                contentValue=ctx.Title(withItemNumber=True, withMeetingDate=True)) + \
+                self._get_item_static_infos(ctx)
         elif ctx.getTagName() == 'Meeting':
-            item_infos = u""
-            pretty_link = ctx.get_pretty_link(
+            return ctx.get_pretty_link(
                 prefixed=True, short=False, showContentIcon=True)
 
+    def get_file_link(self, ctx, obj):
         child_infos_view = obj.restrictedTraverse('categorized-childs-infos')
         element = ctx.categorized_elements[obj.UID()]
         signed_info = u"&nbsp;<div class='tooltipster-categorized-elements' " \
@@ -138,10 +138,8 @@ class PMSessionFilesView(SessionFilesView):
         # same translation as the "Actions" column header of the sessions table
         actions_label = u"&nbsp;{0}:".format(translate("Actions", domain="imio.esign", context=self.request))
 
-        # static infos are displayed as block, no need for a <br>
-        return pretty_link + (item_infos or u"<br>") + u"<span class='file_link_file'>➔ " + \
-            IPrettyLink(obj).getLink() + signed_info + actions_label + more_infos_link + \
-            self._get_remove_from_session_link(obj) + "</span>" + descr
+        return IPrettyLink(obj).getLink() + signed_info + actions_label + more_infos_link + \
+            self._get_remove_from_session_link(obj) + descr
 
     def _get_remove_from_session_link(self, obj):
         """The "remove_item_from_esign_session" action displayed in the annex actions panel,
@@ -215,11 +213,10 @@ class PMRecreateSessionFormView(RecreateSessionFormView):
             return False
         return may_manage_session(self.request.form.get("esign_session_id"))
 
-    def get_file_link(self, ctx, obj):
+    def get_context_link(self, ctx):
         """Display the item reference in the item pretty link."""
-        ctx_link = IPrettyLink(ctx)
+        link = IPrettyLink(ctx)
         if ctx.getTagName() == 'MeetingItem':
-            ctx_link.contentValue = ctx.Title(withItemReference=True)
-        obj_link = IPrettyLink(obj)
-        ctx_link.target = obj_link.target = "_blank"
-        return ctx_link.getLink() + " / " + obj_link.getLink() + self._get_file_link_descr(ctx, obj)
+            link.contentValue = ctx.Title(withItemReference=True)
+        link.target = "_blank"
+        return link.getLink()
